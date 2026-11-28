@@ -8,6 +8,13 @@
 
 mod cli;
 mod error;
+mod repo;
+mod scan;
 
 pub use cli::{GitCli, GitOutput};
 pub use error::GitError;
+pub use repo::Head;
+pub use scan::find_repositories;
+
+#[cfg(test)]
+pub(crate) mod test_support;

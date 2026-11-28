@@ -61,6 +61,10 @@ impl GitCli {
         cmd.args(&args)
             // Never block on an interactive prompt that the UI cannot answer.
             .env("GIT_TERMINAL_PROMPT", "0")
+            // Inherited values would point Git at a different repository than `cwd`.
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -86,6 +90,7 @@ impl GitCli {
                     .map(|a| a.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 status: output.status.to_string(),
+                code: output.status.code(),
                 stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             })
         }

@@ -1,14 +1,24 @@
-//! Canopy backend: the Git layer and the Tauri command handlers.
+//! Canopy backend: the Git layer, the repository list and the Tauri commands.
 
 pub mod commands;
 pub mod git;
+pub mod paths;
+pub mod repos;
+pub mod state;
+
+use tauri::Manager;
 
 use git::GitCli;
+use repos::RepoList;
+use state::AppState;
+
+/// File name of the saved repository list, in the app data folder.
+const REPO_LIST_FILE: &str = "repositories.json";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(GitCli::default())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -17,9 +27,21 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            let file = app.path().app_data_dir()?.join(REPO_LIST_FILE);
+            let repos = RepoList::load(file)?;
+            app.manage(AppState::new(GitCli::default(), repos));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::git::git_version])
+        .invoke_handler(tauri::generate_handler![
+            commands::git::git_version,
+            commands::repos::list_repositories,
+            commands::repos::add_repository,
+            commands::repos::remove_repository,
+            commands::repos::scan_for_repositories,
+            commands::repos::cancel_scan,
+            commands::repos::get_session,
+            commands::repos::set_session,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");
 }

@@ -34,7 +34,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5"
+    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/plugin-dialog": "^2.8.4"
   },
   "license": "MIT"
 }
