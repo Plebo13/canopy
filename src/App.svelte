@@ -6,9 +6,9 @@
   import TabBar from './lib/components/TabBar.svelte'
   import { loadGitInfo } from './lib/stores/git.svelte'
   import { repos } from './lib/stores/repos.svelte'
+  import { panelId } from './lib/tabs'
 
   const isMac = navigator.userAgent.includes('Mac')
-  const activeEntry = $derived(repos.tabs.active ? repos.entry(repos.tabs.active) : undefined)
 
   onMount(() => {
     loadGitInfo()
@@ -35,13 +35,18 @@
 <div class="shell">
   <TabBar />
   <main class="content">
-    <div id="tab-panel" role="tabpanel">
-      {#if activeEntry}
-        <RepositoryView entry={activeEntry} />
-      {:else}
-        <RepositoryManager />
-      {/if}
+    <div id={panelId(null)} class="panel" role="tabpanel" hidden={repos.tabs.active !== null}>
+      <RepositoryManager />
     </div>
+    <!-- Open tabs stay mounted, so scroll position and loaded history survive tab switches. -->
+    {#each repos.tabs.open as path (path)}
+      {@const entry = repos.entry(path)}
+      {#if entry}
+        <div id={panelId(path)} class="panel" role="tabpanel" hidden={repos.tabs.active !== path}>
+          <RepositoryView {entry} visible={repos.tabs.active === path} />
+        </div>
+      {/if}
+    {/each}
   </main>
   <StatusBar />
 </div>
@@ -59,6 +64,15 @@
 
   .content {
     grid-area: content;
+    min-height: 0;
+  }
+
+  .panel {
+    height: 100%;
     overflow: auto;
+  }
+
+  .panel[hidden] {
+    display: none;
   }
 </style>

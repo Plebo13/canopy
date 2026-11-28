@@ -31,6 +31,10 @@ pub enum GitError {
     #[error("{} is not a folder", .0.display())]
     NotADirectory(PathBuf),
 
+    /// A value from the caller is not acceptable as a Git argument.
+    #[error("invalid argument: {0}")]
+    InvalidArgument(String),
+
     /// The operation was cancelled by the user.
     #[error("the operation was cancelled")]
     Cancelled,

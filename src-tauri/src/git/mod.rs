@@ -8,11 +8,15 @@
 
 mod cli;
 mod error;
+mod log;
 mod repo;
 mod scan;
 
-pub use cli::{GitCli, GitOutput};
+pub use cli::{GitCli, GitOutput, GitProcess};
 pub use error::GitError;
+pub use log::{
+    ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogStream, RefKind, RefLabel,
+};
 pub use repo::Head;
 pub use scan::find_repositories;
 

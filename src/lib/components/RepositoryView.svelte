@@ -1,46 +1,133 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import type { RepoEntry } from '../api/repos'
   import { headLabel, shortenPath } from '../repos'
+  import { History } from '../stores/history.svelte'
   import { repos } from '../stores/repos.svelte'
+  import CommitDetailsPane from './CommitDetailsPane.svelte'
+  import CommitList from './CommitList.svelte'
 
-  let { entry }: { entry: RepoEntry } = $props()
+  let { entry, visible }: { entry: RepoEntry; visible: boolean } = $props()
+
+  // One history per view. The view is keyed by path in App, so `entry.path`
+  // never changes for this instance.
+  // svelte-ignore state_referenced_locally
+  const history = new History(entry.path)
+  let loaded = false
+
+  // Load when the tab is first shown; afterwards reload only if HEAD moved.
+  $effect(() => {
+    if (!visible || entry.status.kind !== 'ok') return
+    if (!loaded) {
+      loaded = true
+      void history.reload()
+    } else {
+      void history.checkForChanges()
+    }
+  })
+
+  onDestroy(() => history.dispose())
+
+  function onWindowFocus() {
+    if (visible && loaded) void history.checkForChanges()
+  }
 </script>
 
-<section class="repo" aria-labelledby="repo-title">
-  <h1 id="repo-title">{entry.name}</h1>
-  <p class="path" title={entry.path}>{shortenPath(entry.path, repos.home)}</p>
+<svelte:window onfocus={onWindowFocus} />
 
-  {#if entry.status.kind === 'ok'}
-    <p>On <code>{headLabel(entry.status.head)}</code></p>
-    <p class="muted">History, changes and diffs will appear here.</p>
-  {:else if entry.status.kind === 'missing'}
+<section class="repo" aria-labelledby="repo-title-{entry.name}">
+  <header>
+    <h1 id="repo-title-{entry.name}">{entry.name}</h1>
+    {#if entry.status.kind === 'ok'}
+      <code class="branch" title="Current branch">{headLabel(entry.status.head)}</code>
+    {/if}
+    <span class="path" title={entry.path}>{shortenPath(entry.path, repos.home)}</span>
+    {#if entry.status.kind === 'ok'}
+      <button class="reload" onclick={() => history.reload()} disabled={history.loading}>
+        Reload
+      </button>
+    {/if}
+  </header>
+
+  {#if entry.status.kind === 'missing'}
     <p class="warning">The folder no longer exists. It may have been moved or deleted.</p>
-  {:else}
+  {:else if entry.status.kind === 'error'}
     <p class="warning">{entry.status.message}</p>
+  {:else}
+    {#if history.error}
+      <p class="warning" role="alert">{history.error}</p>
+    {/if}
+    <div class="split">
+      <div class="list"><CommitList {history} label="History of {entry.name}" /></div>
+      <div class="pane"><CommitDetailsPane {history} /></div>
+    </div>
   {/if}
 </section>
 
 <style>
   .repo {
-    padding: var(--space-4);
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border);
   }
 
   h1 {
     margin: 0;
-    font-size: 18px;
+    font-size: 15px;
+  }
+
+  .branch {
+    font-size: var(--font-size-sm);
   }
 
   .path {
-    margin-top: var(--space-1);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
 
-  .muted {
-    color: var(--color-text-muted);
+  .reload {
+    padding: 2px var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: inherit;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .split {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: 3fr 2fr;
+  }
+
+  .list {
+    min-height: 0;
+  }
+
+  .pane {
+    min-height: 0;
+    border-top: 1px solid var(--color-border);
   }
 
   .warning {
+    margin: var(--space-3);
     color: var(--color-danger);
   }
 </style>

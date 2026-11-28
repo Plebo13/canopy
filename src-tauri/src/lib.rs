@@ -41,6 +41,11 @@ pub fn run() {
             commands::repos::cancel_scan,
             commands::repos::get_session,
             commands::repos::set_session,
+            commands::history::log_open,
+            commands::history::log_next,
+            commands::history::log_close,
+            commands::history::head_commit,
+            commands::history::commit_details,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");

@@ -15,6 +15,8 @@ Canopy can do these things now:
 - Add all repositories in a folder with **Scan Folder…**.
 - Show the current branch of each repository.
 - Open repositories in tabs. Canopy opens the same tabs again at the next start.
+- Show the commit history of the current branch, with branches and tags.
+- Show the message, author, parents and changed files of a commit.
 
 | Platform | Status  |
 | -------- | ------- |
