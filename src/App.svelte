@@ -1,22 +1,48 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import RepositoryManager from './lib/components/RepositoryManager.svelte'
+  import RepositoryView from './lib/components/RepositoryView.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
+  import TabBar from './lib/components/TabBar.svelte'
   import { loadGitInfo } from './lib/stores/git.svelte'
+  import { repos } from './lib/stores/repos.svelte'
 
-  onMount(loadGitInfo)
+  const isMac = navigator.userAgent.includes('Mac')
+  const activeEntry = $derived(repos.tabs.active ? repos.entry(repos.tabs.active) : undefined)
+
+  onMount(() => {
+    loadGitInfo()
+    repos.init()
+  })
+
+  /** Cmd/Ctrl+O opens a repository, Cmd/Ctrl+T shows the repository manager. */
+  function onKeydown(event: KeyboardEvent) {
+    const mod = isMac ? event.metaKey : event.ctrlKey
+    if (!mod || event.shiftKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    if (key === 'o') {
+      event.preventDefault()
+      repos.addWithDialog()
+    } else if (key === 't') {
+      event.preventDefault()
+      repos.showManager()
+    }
+  }
 </script>
 
+<svelte:window onkeydown={onKeydown} onfocus={() => repos.refresh()} />
+
 <div class="shell">
-  <nav class="sidebar" aria-label="Repositories">
-    <h2>Repositories</h2>
-    <p class="muted">No repositories yet.</p>
-  </nav>
-
+  <TabBar />
   <main class="content">
-    <h1>Canopy</h1>
-    <p class="muted">Open or clone a repository to get started.</p>
+    <div id="tab-panel" role="tabpanel">
+      {#if activeEntry}
+        <RepositoryView entry={activeEntry} />
+      {:else}
+        <RepositoryManager />
+      {/if}
+    </div>
   </main>
-
   <StatusBar />
 </div>
 
@@ -24,36 +50,15 @@
   .shell {
     height: 100vh;
     display: grid;
-    grid-template-columns: 240px 1fr;
-    grid-template-rows: 1fr 24px;
+    grid-template-rows: auto 1fr 24px;
     grid-template-areas:
-      'sidebar content'
-      'status status';
-  }
-
-  .sidebar {
-    grid-area: sidebar;
-    padding: var(--space-3);
-    background: var(--color-surface);
-    border-right: 1px solid var(--color-border);
-    overflow: auto;
-  }
-
-  .sidebar h2 {
-    margin: 0 0 var(--space-2);
-    font-size: var(--font-size-sm);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-text-muted);
+      'tabs'
+      'content'
+      'status';
   }
 
   .content {
     grid-area: content;
-    padding: var(--space-4);
     overflow: auto;
-  }
-
-  .muted {
-    color: var(--color-text-muted);
   }
 </style>

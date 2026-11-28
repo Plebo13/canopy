@@ -43,6 +43,26 @@ starts `git`:
 Handlers in `commands/` only convert between Tauri and the Git layer.
 `CommandError` turns any backend error into `{ message }` for the UI.
 
+### Repository list and tabs
+
+Canopy works like Fork: it lists repositories that already exist on disk.
+
+- The list and the open tabs are saved in `repositories.json` in the app
+  data folder (`RepoList`, `src-tauri/src/repos/store.rs`). Writes go to a
+  temporary file first, then replace the old file. An unreadable file is
+  moved to `repositories.json.bak` and is not overwritten.
+- Paths are stored in normalized form (`paths::normalize_path`). When you add
+  a subfolder, Canopy stores the top-level folder of its working tree.
+- Removing a repository only removes it from the list. Canopy never deletes
+  folders.
+- A folder that no longer exists stays in the list and is shown as missing.
+- **Scan Folder** looks up to 4 levels deep. It does not enter repositories,
+  hidden folders, `node_modules` or `target`, and it does not follow symbolic
+  links. It runs on a blocking thread and can be cancelled (`cancel_scan`).
+- The branch of each repository is read with `git symbolic-ref`, with at most
+  8 `git` processes at the same time. The list reloads when the window gets
+  focus.
+
 ### Reads
 
 No read library is added yet. Add `gix` or `git2` when the first read path
@@ -52,13 +72,16 @@ No read library is added yet. Add `gix` or `git2` when the first read path
 
 ```
 src-tauri/
-  src/git/        Git layer: CLI wrapper, typed errors (no Tauri imports)
+  src/git/        Git layer: CLI wrapper, repo info, folder scan (no Tauri imports)
+  src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)
   src/commands/   Tauri command handlers (thin)
+  src/state.rs    State shared by the commands
   capabilities/   Tauri permission sets
 src/
   lib/api/        Typed wrappers around `invoke`
   lib/components/ Svelte components
   lib/stores/     Shared state (runes)
+  lib/*.ts        Pure helpers (tabs, path display), with unit tests
   styles/         Global CSS and design tokens (light and dark)
 docs/             Design notes and decisions
 ```

@@ -7,6 +7,15 @@ Its goals are speed, a polished user interface and a small set of features.
 
 Canopy is in early development. It is not ready for daily use.
 
+Canopy can do these things now:
+
+- Keep a list of the repositories on your computer.
+- Add one repository with **Open Repository…** (Cmd+O on macOS, Ctrl+O on
+  Windows and Linux).
+- Add all repositories in a folder with **Scan Folder…**.
+- Show the current branch of each repository.
+- Open repositories in tabs. Canopy opens the same tabs again at the next start.
+
 | Platform | Status  |
 | -------- | ------- |
 | macOS    | Planned |
@@ -74,6 +83,7 @@ cargo test
 | Path                      | Content                                          |
 | ------------------------- | ------------------------------------------------ |
 | `src-tauri/src/git/`      | Git layer: the `git` CLI wrapper and Git errors. |
+| `src-tauri/src/repos/`    | The saved repository list and open tabs.         |
 | `src-tauri/src/commands/` | Tauri command handlers.                          |
 | `src/`                    | Frontend: Svelte components, state and styles.   |
 | `docs/`                   | Design notes and decisions.                      |

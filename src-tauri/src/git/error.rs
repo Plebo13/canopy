@@ -16,9 +16,24 @@ pub enum GitError {
     #[error("git {command} failed ({status}): {stderr}")]
     Failed {
         command: String,
+        /// Human-readable exit status, for example `exit status: 128`.
         status: String,
+        /// Exit code, if the process exited normally.
+        code: Option<i32>,
         stderr: String,
     },
+
+    /// The path exists but is not inside a Git working tree.
+    #[error("{} is not a Git repository: {stderr}", path.display())]
+    NotARepository { path: PathBuf, stderr: String },
+
+    /// The path does not exist or is not a directory.
+    #[error("{} is not a folder", .0.display())]
+    NotADirectory(PathBuf),
+
+    /// The operation was cancelled by the user.
+    #[error("the operation was cancelled")]
+    Cancelled,
 
     /// Git output was not valid UTF-8 where text was expected.
     #[error("git produced output that is not valid UTF-8")]
