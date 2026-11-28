@@ -1,0 +1,68 @@
+/* Design tokens. Light theme is the default; dark follows the OS setting. */
+:root {
+  color-scheme: light dark;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  --color-bg: #ffffff;
+  --color-surface: #f5f6f7;
+  --color-border: #dcdfe3;
+  --color-text: #1f2328;
+  --color-text-muted: #59636e;
+  --color-accent: #2f7d4f;
+  --color-danger: #c4302b;
+  --color-focus: #2f6fdb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #1b1d21;
+    --color-surface: #222428;
+    --color-border: #34373d;
+    --color-text: #e6e8eb;
+    --color-text-muted: #9aa1ab;
+    --color-accent: #4fbf7c;
+    --color-danger: #f0605a;
+    --color-focus: #6ea2ff;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  color: var(--color-text);
+  background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Visible focus for keyboard users only. */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}

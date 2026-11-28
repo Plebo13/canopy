@@ -8,6 +8,10 @@ Canopy is a fast, focused, open-source Git client for Windows, macOS and Linux.
 Goals: speed, a polished UI, and a deliberately small feature set. Think "Fork",
 not "kitchen sink". License: MIT.
 
+Canopy is open source and open to contributions from others. Keep this in mind
+when writing code: make it easy for new contributors to read, understand and
+change.
+
 ## Tech stack
 
 - **Core / backend:** Rust (stable toolchain)
@@ -63,6 +67,34 @@ Run formatting, lint and tests for the part you changed before finishing a task.
   shell or specific `git` install location.
 - Frontend: accessible by default (keyboard navigation, focus states, light and dark
   themes), no heavy UI dependencies without discussion.
+
+## README
+
+`README.md` at the repo root is the entry point for new users and developers.
+Keep it current: when a change affects anything the README describes (features,
+setup, commands, layout, requirements), update the README in the same change.
+Create it if it does not exist.
+
+It should cover, in this order:
+
+1. What Canopy is and its goals (one short paragraph).
+2. Status and supported platforms.
+3. Installation for users.
+4. Development setup: prerequisites (Rust, Node, pnpm, Tauri system dependencies)
+   and the commands to install, run, build and test.
+5. Repository layout (short overview, link to `docs/` for details).
+6. How to contribute (link to `AGENTS.md` for conventions).
+7. License.
+
+Write it in Simplified Technical English (ASD-STE100 style):
+
+- Use short sentences (at most about 20 words for instructions, 25 for descriptions).
+- Use the active voice and the imperative for instructions ("Run `pnpm install`.").
+- Write one instruction per sentence. Use numbered lists for steps in sequence.
+- Use simple, common words. Use one word for one meaning, and use it consistently.
+- Do not use idioms, slang or ambiguous phrasing.
+- Keep paragraphs short. Prefer lists and tables to long prose.
+- Show commands in code blocks that users can copy without changes.
 
 ## Scope: what Canopy does and doesn't do (for now)
 

@@ -1,0 +1,91 @@
+# Canopy
+
+Canopy is a fast and focused Git client for Windows, macOS and Linux.
+Its goals are speed, a polished user interface and a small set of features.
+
+## Status
+
+Canopy is in early development. It is not ready for daily use.
+
+| Platform | Status  |
+| -------- | ------- |
+| macOS    | Planned |
+| Windows  | Planned |
+| Linux    | Planned |
+
+## Installation
+
+No release is available yet. To try Canopy, build it from source.
+Refer to [Development setup](#development-setup).
+
+## Development setup
+
+### Prerequisites
+
+- Rust (stable). Install it with [rustup](https://rustup.rs).
+- Node.js 20 or later.
+- pnpm.
+- Git, available on your `PATH`.
+- The Tauri system dependencies for your platform. Refer to the
+  [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+### Run the app
+
+1. Install the frontend dependencies:
+
+   ```sh
+   pnpm install
+   ```
+
+2. Start the app in development mode:
+
+   ```sh
+   pnpm tauri dev
+   ```
+
+### Build the app
+
+Run this command to make a production bundle:
+
+```sh
+pnpm tauri build
+```
+
+### Test the app
+
+Run these commands in the repository root:
+
+```sh
+pnpm lint
+pnpm check
+pnpm test
+```
+
+Run these commands in `src-tauri/`:
+
+```sh
+cargo fmt --all
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+## Repository layout
+
+| Path                      | Content                                          |
+| ------------------------- | ------------------------------------------------ |
+| `src-tauri/src/git/`      | Git layer: the `git` CLI wrapper and Git errors. |
+| `src-tauri/src/commands/` | Tauri command handlers.                          |
+| `src/`                    | Frontend: Svelte components, state and styles.   |
+| `docs/`                   | Design notes and decisions.                      |
+
+Read [docs/architecture.md](docs/architecture.md) for more information.
+
+## Contribute
+
+Contributions are welcome.
+Read [AGENTS.md](AGENTS.md) before you make a change.
+It gives the conventions for code, tests and commits.
+
+## License
+
+Canopy uses the MIT license. Refer to [LICENSE](LICENSE).
