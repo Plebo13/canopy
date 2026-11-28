@@ -1,5 +1,6 @@
 <script lang="ts">
   import { repos } from '../stores/repos.svelte'
+  import { panelId } from '../tabs'
 
   let bar: HTMLDivElement | undefined = $state()
 
@@ -46,7 +47,7 @@
     <button
       role="tab"
       aria-selected={repos.tabs.active === null}
-      aria-controls="tab-panel"
+      aria-controls={panelId(null)}
       tabindex={repos.tabs.active === null ? 0 : -1}
       onclick={() => select(null)}
     >
@@ -59,7 +60,7 @@
       <button
         role="tab"
         aria-selected={active}
-        aria-controls="tab-panel"
+        aria-controls={panelId(tab.path)}
         tabindex={active ? 0 : -1}
         onclick={() => select(tab.path)}
       >

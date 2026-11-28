@@ -1,0 +1,58 @@
+import { invoke } from '@tauri-apps/api/core'
+
+export type RefKind = 'head' | 'branch' | 'remote' | 'tag' | 'other'
+
+export interface RefLabel {
+  kind: RefKind
+  name: string
+  /** True for the branch that HEAD points to, and for a detached HEAD. */
+  current: boolean
+}
+
+export interface Commit {
+  hash: string
+  parents: string[]
+  authorName: string
+  authorEmail: string
+  /** Unix time in seconds. */
+  authorTime: number
+  committerName: string
+  committerEmail: string
+  /** Unix time in seconds. */
+  commitTime: number
+  subject: string
+  refs: RefLabel[]
+}
+
+export interface LogPage {
+  commits: Commit[]
+  done: boolean
+}
+
+export type ChangeKind =
+  'added' | 'modified' | 'deleted' | 'renamed' | 'copied' | 'typeChanged' | 'other'
+
+export interface FileChange {
+  kind: ChangeKind
+  path: string
+  oldPath: string | null
+}
+
+export interface CommitDetails {
+  hash: string
+  parents: string[]
+  message: string
+  files: FileChange[]
+  filesTruncated: boolean
+}
+
+export const logOpen = (repo: string) => invoke<number>('log_open', { repo })
+
+export const logNext = (id: number, count: number) => invoke<LogPage>('log_next', { id, count })
+
+export const logClose = (id: number) => invoke<void>('log_close', { id })
+
+export const headCommit = (repo: string) => invoke<string | null>('head_commit', { repo })
+
+export const commitDetails = (repo: string, hash: string) =>
+  invoke<CommitDetails>('commit_details', { repo, hash })

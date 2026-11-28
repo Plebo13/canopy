@@ -21,3 +21,10 @@ export function closeTab(tabs: Tabs, path: string): Tabs {
   if (tabs.active !== path) return { open, active: tabs.active }
   return { open, active: open[index] ?? open[index - 1] ?? null }
 }
+
+/** DOM ID of the tab panel for `path` (`null` = repository manager). */
+export function panelId(path: string | null): string {
+  if (path === null) return 'panel-manager'
+  // Paths can contain any character; encode them into a valid ID.
+  return 'panel-' + Array.from(new TextEncoder().encode(path), (b) => b.toString(16)).join('')
+}

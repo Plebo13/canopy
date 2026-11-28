@@ -63,16 +63,40 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   8 `git` processes at the same time. The list reloads when the window gets
   focus.
 
+### Commit history
+
+- `GitCli::log` starts one `git log` process per history view and reads its
+  output page by page (`LogStream`, `src-tauri/src/git/log.rs`). Git stops
+  when the pipe is full, so only the pages that were asked for are produced.
+  Large histories are never loaded into memory at once.
+- The frontend opens a stream with `log_open`, reads pages with `log_next`
+  and closes it with `log_close`. At most 32 streams stay open; opening one
+  more closes the oldest. Dropping a stream kills its Git process.
+- The log uses `--date-order`, so a commit always comes before its parents.
+  The branch graph needs this order.
+- `--decorate=full` gives full ref names, so branches, remote branches and
+  tags are told apart without guessing. The result does not depend on the
+  user's `log.decorate` setting.
+- Values from the UI that go to Git as revisions (commit hashes) must be
+  hexadecimal. This stops them from being read as options.
+- Commit details show the changes against the first parent. Merges are shown
+  like that too. At most 5000 files are listed.
+- The list renders only the visible rows (`CommitList.svelte`). It loads the
+  next page when fewer than 100 loaded rows are left below the viewport.
+- A history reloads when its tab is shown or the window gets focus, but only
+  if `HEAD` moved.
+
 ### Reads
 
-No read library is added yet. Add `gix` or `git2` when the first read path
-(status, log or graph) needs it, and measure first.
+Reads use the `git` CLI for now. On a repository with 54,000 commits and a
+commit-graph file, the first page of `git log --date-order` takes about
+0.1 s. Add `gix` or `git2` only when a measured read path is too slow.
 
 ## Layout
 
 ```
 src-tauri/
-  src/git/        Git layer: CLI wrapper, repo info, folder scan (no Tauri imports)
+  src/git/        Git layer: CLI wrapper, repo info, folder scan, log (no Tauri imports)
   src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)
   src/commands/   Tauri command handlers (thin)
   src/state.rs    State shared by the commands

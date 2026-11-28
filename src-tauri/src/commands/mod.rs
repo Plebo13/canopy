@@ -4,6 +4,7 @@
 //! list, map the result. No Git logic belongs here.
 
 pub mod git;
+pub mod history;
 pub mod repos;
 
 use std::sync::PoisonError;

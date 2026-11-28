@@ -20,6 +20,10 @@
   --color-accent: #2f7d4f;
   --color-danger: #c4302b;
   --color-focus: #2f6fdb;
+  --color-selection: #dbe7fb;
+  --color-ref-branch: #2f7d4f;
+  --color-ref-remote: #6f42c1;
+  --color-ref-tag: #9a6700;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -32,6 +36,10 @@
     --color-accent: #4fbf7c;
     --color-danger: #f0605a;
     --color-focus: #6ea2ff;
+    --color-selection: #23354f;
+    --color-ref-branch: #4fbf7c;
+    --color-ref-remote: #b392f0;
+    --color-ref-tag: #d4a72c;
   }
 }
 

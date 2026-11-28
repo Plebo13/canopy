@@ -1,8 +1,10 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::process::{Child, ChildStdout, Command};
+use tokio::task::JoinHandle;
 
 use super::GitError;
 
@@ -55,28 +57,13 @@ impl GitCli {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let args: Vec<_> = args.into_iter().map(|a| a.as_ref().to_owned()).collect();
-
-        let mut cmd = Command::new(&self.program);
-        cmd.args(&args)
-            // Never block on an interactive prompt that the UI cannot answer.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            // Inherited values would point Git at a different repository than `cwd`.
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .stdin(Stdio::null())
+        let args = collect_args(args);
+        let output = self
+            .command(cwd, &args)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        if let Some(dir) = cwd {
-            cmd.current_dir(dir);
-        }
-
-        let output = cmd.output().await.map_err(|source| GitError::Spawn {
-            program: self.program.clone(),
-            source,
-        })?;
+            .output()
+            .await
+            .map_err(|source| self.spawn_error(source))?;
 
         if output.status.success() {
             Ok(GitOutput {
@@ -84,15 +71,64 @@ impl GitCli {
                 stderr: output.stderr,
             })
         } else {
-            Err(GitError::Failed {
-                command: args
-                    .first()
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                status: output.status.to_string(),
-                code: output.status.code(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            })
+            Err(failed(&args, output.status, &output.stderr))
+        }
+    }
+
+    /// Starts `git <args>` with stdout as a pipe, for output that is read
+    /// little by little (see [`GitProcess`]).
+    pub fn spawn<I, S>(&self, cwd: Option<&Path>, args: I) -> Result<GitProcess, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let args = collect_args(args);
+        let mut child = self
+            .command(cwd, &args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|source| self.spawn_error(source))?;
+
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let mut stderr = child.stderr.take().expect("stderr is piped");
+        // Read stderr in the background so a full pipe can never block Git.
+        let stderr = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = stderr.read_to_end(&mut buf).await;
+            buf
+        });
+
+        Ok(GitProcess {
+            args,
+            child,
+            stdout: BufReader::new(stdout),
+            stderr,
+        })
+    }
+
+    /// Builds a `git` command with the settings every call needs.
+    fn command(&self, cwd: Option<&Path>, args: &[OsString]) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(args)
+            // Never block on an interactive prompt that the UI cannot answer.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            // Inherited values would point Git at a different repository than `cwd`.
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        if let Some(dir) = cwd {
+            cmd.current_dir(dir);
+        }
+        cmd
+    }
+
+    fn spawn_error(&self, source: std::io::Error) -> GitError {
+        GitError::Spawn {
+            program: self.program.clone(),
+            source,
         }
     }
 
@@ -100,6 +136,62 @@ impl GitCli {
     pub async fn version(&self) -> Result<String, GitError> {
         let out = self.run(None, ["--version"]).await?;
         Ok(out.stdout_string()?.trim().to_owned())
+    }
+}
+
+/// A running Git process whose stdout is read in parts.
+///
+/// Git stops when the pipe is full and nobody reads, so output is produced
+/// only as fast as it is consumed. Dropping the value kills the process.
+#[derive(Debug)]
+pub struct GitProcess {
+    args: Vec<OsString>,
+    child: Child,
+    stdout: BufReader<ChildStdout>,
+    stderr: JoinHandle<Vec<u8>>,
+}
+
+impl GitProcess {
+    /// Reads stdout up to and including the next `delimiter` byte into `buf`.
+    /// Returns the number of bytes read; 0 means the end of the output.
+    pub async fn read_until(
+        &mut self,
+        delimiter: u8,
+        buf: &mut Vec<u8>,
+    ) -> Result<usize, GitError> {
+        Ok(self.stdout.read_until(delimiter, buf).await?)
+    }
+
+    /// Waits for Git to exit after all output was read. A non-zero exit
+    /// becomes [`GitError::Failed`] with Git's stderr.
+    pub async fn finish(mut self) -> Result<(), GitError> {
+        let status = self.child.wait().await?;
+        let stderr = (&mut self.stderr).await.unwrap_or_default();
+        if status.success() {
+            Ok(())
+        } else {
+            Err(failed(&self.args, status, &stderr))
+        }
+    }
+}
+
+fn collect_args<I, S>(args: I) -> Vec<OsString>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    args.into_iter().map(|a| a.as_ref().to_owned()).collect()
+}
+
+fn failed(args: &[OsString], status: ExitStatus, stderr: &[u8]) -> GitError {
+    GitError::Failed {
+        command: args
+            .first()
+            .map(|a| a.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        status: status.to_string(),
+        code: status.code(),
+        stderr: String::from_utf8_lossy(stderr).trim().to_owned(),
     }
 }
 
