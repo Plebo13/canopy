@@ -116,6 +116,8 @@ impl GitCli {
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
+            // Paths from the UI are file names, never patterns like `*` or `:(exclude)`.
+            .env("GIT_LITERAL_PATHSPECS", "1")
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);

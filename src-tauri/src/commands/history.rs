@@ -3,7 +3,7 @@ use std::path::Path;
 use tauri::State;
 
 use super::{CommandError, CommandResult};
-use crate::git::{CommitDetails, LogPage};
+use crate::git::{CommitDetails, FileDiff, LogPage};
 use crate::state::AppState;
 
 /// Largest page the frontend may ask for.
@@ -56,4 +56,27 @@ pub async fn commit_details(
     hash: String,
 ) -> CommandResult<CommitDetails> {
     Ok(state.git.commit_details(Path::new(&repo), &hash).await?)
+}
+
+/// Returns the diff of one file in a commit, against `parent` (`null` for a
+/// root commit). `old_path` is set for renames and copies.
+#[tauri::command]
+pub async fn commit_file_diff(
+    state: State<'_, AppState>,
+    repo: String,
+    commit: String,
+    parent: Option<String>,
+    path: String,
+    old_path: Option<String>,
+) -> CommandResult<FileDiff> {
+    Ok(state
+        .git
+        .commit_file_diff(
+            Path::new(&repo),
+            &commit,
+            parent.as_deref(),
+            &path,
+            old_path.as_deref(),
+        )
+        .await?)
 }

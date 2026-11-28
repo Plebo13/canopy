@@ -24,6 +24,10 @@
   --color-ref-branch: #2f7d4f;
   --color-ref-remote: #6f42c1;
   --color-ref-tag: #9a6700;
+  --color-diff-added: #e6f6ea;
+  --color-diff-added-gutter: #cdeed5;
+  --color-diff-removed: #fdecec;
+  --color-diff-removed-gutter: #f8d4d4;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -40,6 +44,10 @@
     --color-ref-branch: #4fbf7c;
     --color-ref-remote: #b392f0;
     --color-ref-tag: #d4a72c;
+    --color-diff-added: #1d3326;
+    --color-diff-added-gutter: #24402f;
+    --color-diff-removed: #3b2225;
+    --color-diff-removed-gutter: #4a2a2e;
   }
 }
 

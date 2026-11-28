@@ -1,12 +1,17 @@
-import * as api from '../api/history'
-import type { Commit, CommitDetails } from '../api/history'
+import { commitFileDiff, type FileDiff } from '../api/diff'
 import { errorMessage } from '../api/git'
+import * as api from '../api/history'
+import type { Commit, CommitDetails, FileChange } from '../api/history'
+import { LruCache } from '../lru'
 
 /** Commits per request. */
 const PAGE_SIZE = 300
 
 /** Commit details kept in memory per history view. */
 const DETAILS_CACHE_SIZE = 50
+
+/** File diffs kept in memory per history view. */
+const DIFF_CACHE_SIZE = 30
 
 /** Wait this long after the selection changes before loading details. */
 const DETAILS_DELAY_MS = 60
@@ -22,15 +27,21 @@ export class History {
   details = $state.raw<CommitDetails | null>(null)
   detailsError = $state<string | null>(null)
 
+  /** Path of the file whose diff is shown. Kept when another commit is selected. */
+  selectedPath = $state<string | null>(null)
+  diff = $state.raw<FileDiff | null>(null)
+  diffError = $state<string | null>(null)
+
   selectedCommit = $derived(this.commits[this.selected] ?? null)
+  /** The selected file, if the selected commit changes it. */
+  selectedFile = $derived(this.details?.files.find((f) => f.path === this.selectedPath) ?? null)
 
   readonly repo: string
   private streamId: number | null = null
   /** Increases on every reload, so answers for an older load are ignored. */
   private generation = 0
-  // A plain cache: the UI reads `details`, never the cache itself.
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  private detailsCache = new Map<string, CommitDetails>()
+  private detailsCache = new LruCache<string, CommitDetails>(DETAILS_CACHE_SIZE)
+  private diffCache = new LruCache<string, FileDiff>(DIFF_CACHE_SIZE)
   private detailsTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(repo: string) {
@@ -102,19 +113,29 @@ export class History {
     if (index < 0 || index >= this.commits.length) {
       this.selected = -1
       this.details = null
+      this.diff = null
       return
     }
     this.selected = index
     this.detailsError = null
+    this.diff = null
+    this.diffError = null
     const hash = this.commits[index].hash
     const cached = this.detailsCache.get(hash)
     clearTimeout(this.detailsTimer)
     if (cached) {
       this.details = cached
+      this.loadSelectedDiff()
       return
     }
     this.details = null
     this.detailsTimer = setTimeout(() => this.loadDetails(hash), DETAILS_DELAY_MS)
+  }
+
+  /** Shows the diff of a file of the selected commit. */
+  selectFile(file: FileChange): void {
+    this.selectedPath = file.path
+    this.loadSelectedDiff()
   }
 
   /** Selects a commit by hash, if it is loaded. Returns false if it is not. */
@@ -134,13 +155,45 @@ export class History {
     try {
       const details = await api.commitDetails(this.repo, hash)
       this.detailsCache.set(hash, details)
-      if (this.detailsCache.size > DETAILS_CACHE_SIZE) {
-        const oldest = this.detailsCache.keys().next().value
-        if (oldest !== undefined) this.detailsCache.delete(oldest)
+      if (this.selectedCommit?.hash === hash) {
+        this.details = details
+        this.loadSelectedDiff()
       }
-      if (this.selectedCommit?.hash === hash) this.details = details
     } catch (err) {
       if (this.selectedCommit?.hash === hash) this.detailsError = errorMessage(err)
+    }
+  }
+
+  /** Loads the diff of the selected file, if the selected commit has it. */
+  private async loadSelectedDiff(): Promise<void> {
+    const commit = this.selectedCommit
+    const file = this.selectedFile
+    this.diffError = null
+    if (!commit || !file) {
+      this.diff = null
+      return
+    }
+    const key = `${commit.hash}\0${file.oldPath ?? ''}\0${file.path}`
+    const cached = this.diffCache.get(key)
+    if (cached) {
+      this.diff = cached
+      return
+    }
+    this.diff = null
+    const isCurrent = () =>
+      this.selectedCommit?.hash === commit.hash && this.selectedFile?.path === file.path
+    try {
+      const diff = await commitFileDiff(
+        this.repo,
+        commit.hash,
+        commit.parents[0] ?? null,
+        file.path,
+        file.oldPath,
+      )
+      this.diffCache.set(key, diff)
+      if (isCurrent()) this.diff = diff
+    } catch (err) {
+      if (isCurrent()) this.diffError = errorMessage(err)
     }
   }
 

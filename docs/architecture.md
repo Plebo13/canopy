@@ -86,6 +86,23 @@ Canopy works like Fork: it lists repositories that already exist on disk.
 - A history reloads when its tab is shown or the window gets focus, but only
   if `HEAD` moved.
 
+### Diff viewer
+
+- `GitCli::commit_file_diff` runs `git diff-tree -p -M` for one file and
+  parses the unified diff with `PatchParser` (`src-tauri/src/git/diff.rs`).
+  The parser does not depend on where the patch comes from, so working-tree
+  and index diffs can use it later.
+- The parser counts the lines that each hunk header announces. A removed
+  line such as `--- x` is therefore never read as a file header.
+- At most 20,000 lines are read per file. Git is stopped at the limit.
+- For a rename, both paths go to Git, so it shows only the changed lines.
+- All Git calls set `GIT_LITERAL_PATHSPECS=1`. A file named `*.txt` or
+  `:(exclude)x` means that exact file, never a pattern.
+- The frontend shows the diff inline or side by side
+  (`toSplitRows` in `src/lib/diff.ts`). The choice is kept in local storage.
+  The selected file stays selected when another commit is selected, and the
+  last 30 diffs are cached per tab.
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a

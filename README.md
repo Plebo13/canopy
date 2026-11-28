@@ -17,6 +17,7 @@ Canopy can do these things now:
 - Open repositories in tabs. Canopy opens the same tabs again at the next start.
 - Show the commit history of the current branch, with branches and tags.
 - Show the message, author, parents and changed files of a commit.
+- Show the diff of a changed file, inline or side by side.
 
 | Platform | Status  |
 | -------- | ------- |

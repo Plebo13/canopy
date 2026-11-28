@@ -32,6 +32,20 @@ function mockBackend(total: number) {
       return { commits, done: offset >= total }
     }
     if (cmd === 'head_commit') return commit(0).hash
+    if (cmd === 'commit_details') {
+      const hash = (args as Record<string, string>).hash
+      return {
+        hash,
+        parents: [],
+        message: 'm',
+        files: [{ kind: 'modified', path: 'shared.txt', oldPath: null }],
+        filesTruncated: false,
+      }
+    }
+    if (cmd === 'commit_file_diff') {
+      const { commit: hash, path } = args as Record<string, string>
+      return { binary: false, truncated: false, hunks: [], tag: `${hash}:${path}` }
+    }
     return null
   })
   return calls
@@ -82,5 +96,31 @@ describe('History', () => {
     history.dispose()
 
     expect(calls).toContain('log_close')
+  })
+})
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+
+describe('History file diffs', () => {
+  it('keeps the selected file when another commit is selected', async () => {
+    const calls = mockBackend(3)
+    const history = new History('/repo')
+    await history.reload()
+    await settle()
+
+    history.selectFile({ kind: 'modified', path: 'shared.txt', oldPath: null })
+    await settle()
+    expect((history.diff as unknown as { tag: string }).tag).toBe(`${commit(0).hash}:shared.txt`)
+
+    history.select(1)
+    await settle()
+    expect(history.selectedFile?.path).toBe('shared.txt')
+    expect((history.diff as unknown as { tag: string }).tag).toBe(`${commit(1).hash}:shared.txt`)
+
+    // Going back uses the cache instead of asking Git again.
+    const before = calls.filter((c) => c === 'commit_file_diff').length
+    history.select(0)
+    await settle()
+    expect(calls.filter((c) => c === 'commit_file_diff')).toHaveLength(before)
   })
 })
