@@ -17,11 +17,15 @@ const commit = (n: number): Commit => ({
 })
 
 /** Fake backend with `total` commits, served in pages. */
-function mockBackend(total: number) {
+function mockBackend(total: number, refs = { fingerprint: 'a' as string | Error }) {
   const calls: string[] = []
   let offset = 0
   mockIPC((cmd, args) => {
     calls.push(cmd)
+    if (cmd === 'ref_fingerprint') {
+      if (refs.fingerprint instanceof Error) throw refs.fingerprint
+      return refs.fingerprint
+    }
     const a = args as Record<string, number>
     if (cmd === 'log_open') return 7
     if (cmd === 'log_next') {
@@ -31,7 +35,6 @@ function mockBackend(total: number) {
       offset += commits.length
       return { commits, done: offset >= total }
     }
-    if (cmd === 'head_commit') return commit(0).hash
     if (cmd === 'commit_details') {
       const hash = (args as Record<string, string>).hash
       return {
@@ -78,7 +81,7 @@ describe('History', () => {
     expect(history.done).toBe(true)
   })
 
-  it('does not reload when HEAD did not move', async () => {
+  it('does not reload when no ref moved', async () => {
     const calls = mockBackend(3)
     const history = new History('/repo')
     await history.reload()
@@ -86,6 +89,33 @@ describe('History', () => {
     await history.checkForChanges()
 
     expect(calls.filter((c) => c === 'log_open')).toHaveLength(1)
+  })
+
+  it('reloads when any ref moved, not only HEAD', async () => {
+    const refs = { fingerprint: 'a' as string | Error }
+    const calls = mockBackend(3, refs)
+    const history = new History('/repo')
+    await history.reload()
+
+    refs.fingerprint = 'b'
+    await history.checkForChanges()
+
+    expect(calls.filter((c) => c === 'log_open')).toHaveLength(2)
+  })
+
+  it('clears a check error after the next good check', async () => {
+    const refs = { fingerprint: 'a' as string | Error }
+    mockBackend(3, refs)
+    const history = new History('/repo')
+    await history.reload()
+
+    refs.fingerprint = new Error('git failed')
+    await history.checkForChanges()
+    expect(history.error).not.toBeNull()
+
+    refs.fingerprint = 'a'
+    await history.checkForChanges()
+    expect(history.error).toBeNull()
   })
 
   it('closes its stream on dispose', async () => {

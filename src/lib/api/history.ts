@@ -52,7 +52,8 @@ export const logNext = (id: number, count: number) => invoke<LogPage>('log_next'
 
 export const logClose = (id: number) => invoke<void>('log_close', { id })
 
-export const headCommit = (repo: string) => invoke<string | null>('head_commit', { repo })
+/** A value that changes when HEAD or any ref moves. */
+export const refFingerprint = (repo: string) => invoke<string>('ref_fingerprint', { repo })
 
 export const commitDetails = (repo: string, hash: string) =>
   invoke<CommitDetails>('commit_details', { repo, hash })

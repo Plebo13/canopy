@@ -39,15 +39,6 @@ pub fn log_close(state: State<'_, AppState>, id: u64) {
     state.remove_log(id);
 }
 
-/// Returns the full hash of `HEAD`, or `null` for a repository without commits.
-#[tauri::command]
-pub async fn head_commit(
-    state: State<'_, AppState>,
-    repo: String,
-) -> CommandResult<Option<String>> {
-    Ok(state.git.head_commit(Path::new(&repo)).await?)
-}
-
 /// Returns the message and changed files of one commit.
 #[tauri::command]
 pub async fn commit_details(

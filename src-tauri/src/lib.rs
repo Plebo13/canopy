@@ -62,7 +62,6 @@ pub fn run() {
             commands::history::log_open,
             commands::history::log_next,
             commands::history::log_close,
-            commands::history::head_commit,
             commands::history::commit_details,
             commands::history::commit_file_diff,
             commands::worktree::status,
