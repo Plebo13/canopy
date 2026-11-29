@@ -24,12 +24,14 @@ use super::askpass::Askpass;
 use super::{CancelToken, CommandObserver, CommandRecord, GitCli, GitError};
 
 mod branches;
+mod conflicts;
 mod history;
 mod remote;
 mod stash;
 mod worktree;
 mod worktrees;
 
+pub use conflicts::Side;
 pub use history::{ApplyOutcome, ResetMode};
 pub use remote::{FetchTarget, Progress, PushMode};
 pub use worktree::PatchAction;
