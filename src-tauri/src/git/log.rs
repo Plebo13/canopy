@@ -8,11 +8,11 @@ use super::cli::GitProcess;
 use super::{GitCli, GitError};
 
 /// Fields per commit in [`LOG_FORMAT`], each ended by a NUL byte.
-const LOG_FIELDS: usize = 10;
+pub(super) const LOG_FIELDS: usize = 10;
 
 /// Hash, parents, author name/email/time, committer name/email/time,
 /// subject, refs. `%aN`/`%cN` apply the repository's `.mailmap`.
-const LOG_FORMAT: &str =
+pub(super) const LOG_FORMAT: &str =
     "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%cN%x00%cE%x00%ct%x00%s%x00%D%x00";
 
 /// At most this many changed files are returned for one commit.
@@ -100,6 +100,21 @@ pub enum ChangeKind {
     Copied,
     TypeChanged,
     Other,
+}
+
+impl ChangeKind {
+    /// The kind for a `--name-status` letter, for example `M` or `R`.
+    pub(super) fn from_letter(letter: char) -> Self {
+        match letter {
+            'A' => Self::Added,
+            'M' => Self::Modified,
+            'D' => Self::Deleted,
+            'R' => Self::Renamed,
+            'C' => Self::Copied,
+            'T' => Self::TypeChanged,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// Reads the history of `HEAD` page by page.
@@ -253,7 +268,7 @@ pub(super) fn validate_object_id(id: &str) -> Result<(), GitError> {
     }
 }
 
-fn parse_commit(fields: &[String]) -> Commit {
+pub(super) fn parse_commit(fields: &[String]) -> Commit {
     let time = |s: &str| s.parse().unwrap_or(0);
     Commit {
         // Git puts a newline between records, so it starts every hash but the first.
@@ -325,15 +340,7 @@ fn parse_name_status(output: &[u8], max: usize) -> (Vec<FileChange>, bool) {
         if files.len() == max {
             return (files, true);
         }
-        let kind = match letter {
-            'A' => ChangeKind::Added,
-            'M' => ChangeKind::Modified,
-            'D' => ChangeKind::Deleted,
-            'R' => ChangeKind::Renamed,
-            'C' => ChangeKind::Copied,
-            'T' => ChangeKind::TypeChanged,
-            _ => ChangeKind::Other,
-        };
+        let kind = ChangeKind::from_letter(letter);
         let first = tokens.next().unwrap_or_default();
         let (path, old_path) = if matches!(kind, ChangeKind::Renamed | ChangeKind::Copied) {
             (tokens.next().unwrap_or_default(), Some(first))

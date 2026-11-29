@@ -7,11 +7,13 @@
 //! This module must stay free of UI and Tauri concerns.
 
 pub mod askpass;
+mod blame;
 mod cancel;
 mod cli;
 mod config;
 mod diff;
 mod error;
+mod file_log;
 mod log;
 mod observe;
 pub mod ops;
@@ -26,11 +28,13 @@ mod tree;
 mod version;
 mod worktree;
 
+pub use blame::{Blame, BlameCommit, BlameLine, MAX_BLAME_LINES};
 pub use cancel::CancelToken;
 pub use cli::{GitCli, GitOutput, GitProcess};
 pub use config::{ConfigEntry, EffectiveConfig, EnvValue, HookFile};
 pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
 pub use error::GitError;
+pub use file_log::{FileCommit, FileLogPage, FileLogStream};
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogStream, RefKind, RefLabel,
 };
