@@ -268,7 +268,7 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 
 ## Decisions
 
-1. **Minimum Git version: 2.34** (proposed, waiting for approval). The
+1. **Minimum Git version: 2.34.** The
    features Canopy uses need at least 2.30 (`--force-if-includes`). 2.34 makes
    `ort` the default merge strategy, so conflicts look the same on every
    supported system, and the conflict tests check one behavior only.
