@@ -258,7 +258,8 @@ Canopy works like Fork: it lists repositories that already exist on disk.
 
 ### Credentials for fetch, pull, push and clone
 
-Status: decided in phase 0, implemented in phase 4.
+Status: decided in phase 0, implemented in phase 4 (`src-tauri/src/git/askpass.rs`,
+`src-tauri/src/prompts.rs`). Flatpak follows in phase 6.
 
 Goal: authentication works as in the terminal. Canopy never stores, caches or
 logs a credential.
@@ -331,9 +332,13 @@ Git a terminal: `stdin` is closed and `GIT_TERMINAL_PROMPT=0` stays set.
   reports no progress for 60 seconds and no prompt is open, Canopy shows
   "Git is waiting for input that Canopy cannot show" with **Cancel** and
   **Keep waiting**.
-- Cancel stops the whole process tree (Git, `ssh`, helpers): a process group
-  on macOS and Linux, a job object on Windows. A test checks that no process
-  is left.
+- Cancel stops the whole process tree (Git, `ssh`, helpers), for every Git
+  command (`src-tauri/src/git/tree.rs`). On macOS and Linux, Git runs in its
+  own process group, and the group gets `SIGKILL`. On Windows, Canopy runs
+  `taskkill /T /F` while Git still runs, because Windows finds the children
+  through their parent. A job object would need `unsafe` code, which this
+  crate forbids. A test on macOS and Linux checks that a hook's child process
+  stops.
 
 #### Environment of a GUI app
 
@@ -368,6 +373,51 @@ helper answer is used without a prompt, that a prompt reaches the bridge, and
 that a wrong token is rejected. Tests use `file://` remotes or a local HTTP
 server on `127.0.0.1`. No test reaches the internet.
 
+### Network operations
+
+- Fetch, pull, push and clone run with `--progress`. `run_with_progress`
+  reads stderr while Git runs and sends each line as a `git-progress` event.
+  The stderr in errors and in the command log keeps only the last state of a
+  line that Git overwrites with `\r`.
+- Canopy passes no option that changes what Git does. `fetch.prune`,
+  `pull.rebase`, `pull.ff` and `push.default` work as in the terminal. A pull
+  with divergent branches and no `pull.rebase` fails with Git's message and
+  a hint.
+- Push without upstream runs `git push --set-upstream <remote> HEAD`.
+- Force push always runs
+  `--force-with-lease=<remote ref>:<expected> --force-if-includes`.
+  `<expected>` is the commit of the upstream branch that the confirmation
+  showed. If someone pushed after the last fetch, Git rejects the push.
+- A killed `git clone` cannot clean up. Canopy removes what the clone wrote:
+  the folder, or only its content if the folder was empty before.
+- Clone and init are not journaled: there is no repository before them.
+  Their commands are still marked as changes in the command log.
+
+### Merge, cherry-pick, revert and reset
+
+- A stop on conflicts is a result (`ApplyOutcome::Conflicts`), not an error.
+  Canopy checks for unmerged entries after Git fails.
+- `head_info` names the stopped merge, cherry-pick or revert and returns the
+  message from `MERGE_MSG` for the commit editor. A banner offers Abort.
+  A rebase that stopped (for example from `pull.rebase=true`) is not shown;
+  Canopy does not rebase.
+- Merge commits are cherry-picked and reverted with `--mainline=1`.
+- `reset_preview` counts the commits that leave the branch and lists the
+  tracked files with uncommitted changes. The confirmation of a hard reset
+  lists them. Untracked files stay.
+
+### Stash and worktrees
+
+- Apply, pop and drop take the index and the commit that the UI showed.
+  Canopy checks that `stash@{n}` is still that commit, so a stash made in a
+  terminal meanwhile cannot make Canopy drop the wrong entry.
+- `stash push --include-untracked` runs without `GIT_LITERAL_PATHSPECS`.
+  With it, Git saves untracked files but does not remove them. The command
+  passes no paths, so this is safe.
+- Remove of a worktree with changes or untracked files needs a second
+  confirmation. Canopy counts the files with `git status` first, so the
+  check does not depend on the language of Git's messages.
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a
@@ -380,6 +430,8 @@ commit-graph file, the first page of `git log --date-order` takes about
 src-tauri/
   src/git/        Git layer: CLI wrapper, status, log, diff, refs, config, command observer (no Tauri imports)
   src/git/ops/    Command layer: the only place that changes a repository
+  src/git/askpass.rs  Askpass bridge (socket server and the askpass client mode)
+  src/prompts.rs  Shows askpass prompts in the UI
   src/journal.rs  Mutation journal files
   src/command_log.rs  Sends command records to the frontend
   src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)

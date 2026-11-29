@@ -25,6 +25,15 @@ Canopy can do these things now:
 - Check out, create, rename and delete branches. Check out a remote branch
   as a new tracking branch. Check out a tag (detached `HEAD`).
 - Show the remotes of a repository with their fetch and push URLs.
+- Fetch, pull and push, with progress and Cancel. Force push always uses
+  `--force-with-lease`.
+- Answer password, passphrase and host-key prompts from Git and SSH in a
+  dialog. Canopy does not save the answers.
+- Clone a repository and create a new repository.
+- Merge a branch into the current branch. Cherry-pick, revert and reset a
+  commit from the history.
+- Stash changes, and apply, pop and drop stashes.
+- Create, open and remove worktrees.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Show the Git setup of a repository: identity, signing, SSH, credential

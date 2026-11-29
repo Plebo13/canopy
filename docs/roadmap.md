@@ -185,7 +185,7 @@ Limits (later work):
   tree can fail, because `git apply` does not convert line endings. Whole
   files work.
 - Cancel stops Git, but on Windows a hook's child processes keep running.
-  Phase 4 stops the whole process tree.
+  Fixed in phase 4: cancel stops the whole process tree.
 
 ## Phase 3: Branches and remotes
 
@@ -216,21 +216,21 @@ Limits (later work):
 
 ## Phase 4: Remote and history operations
 
-- [ ] Fetch (one remote or all, `--prune` only if the user config says so),
+- [x] Fetch (one remote or all, `--prune` only if the user config says so),
       pull (respects `pull.rebase` and `pull.ff`), push, push with
       `--force-with-lease=<ref>:<expected>` and `--force-if-includes`.
-- [ ] Clone (URL and target folder) and init. The new repository is added to
+- [x] Clone (URL and target folder) and init. The new repository is added to
       the list.
-- [ ] Progress from `--progress` stderr, a cancel button, and the credential
+- [x] Progress from `--progress` stderr, a cancel button, and the credential
       flow from `architecture.md`.
-- [ ] Merge a branch into the current branch (fast-forward or merge commit).
+- [x] Merge a branch into the current branch (fast-forward or merge commit).
       A conflict leads to the conflict editor (phase 5).
-- [ ] Stash push (with message, optional untracked), apply, pop, drop. Drop
+- [x] Stash push (with message, optional untracked), apply, pop, drop. Drop
       needs confirmation.
-- [ ] Cherry-pick and revert of one commit.
-- [ ] Reset soft, mixed and hard. Hard needs confirmation that lists the
+- [x] Cherry-pick and revert of one commit.
+- [x] Reset soft, mixed and hard. Hard needs confirmation that lists the
       changed files that will be lost.
-- [ ] Worktrees: list, create (new or existing branch), open in a tab, remove
+- [x] Worktrees: list, create (new or existing branch), open in a tab, remove
       (with confirmation), prune.
 
 Acceptance: integration tests against a local bare remote, including a
@@ -238,6 +238,20 @@ rejected push, force-with-lease that must fail after someone else pushed,
 cancel during clone, a stash with untracked files, cherry-pick conflict,
 worktree create and remove. A credential test uses a local HTTP server or
 `file://` remote with a test credential helper. No test reaches the internet.
+
+Limits (later work):
+
+- Conflicts are resolved in the Changes view: edit the file, stage it,
+  commit. The 3-way conflict editor follows in phase 5.
+- A rebase that stops (for example from `pull.rebase=true`) has no banner
+  and no Abort in Canopy. Use `git rebase --continue` or `--abort` in a
+  terminal.
+- **Fetch** fetches all remotes. The menu fetches one remote.
+- Remote branches cannot be deleted from the sidebar yet.
+- Clone has no options (depth, branch, submodules).
+- The process tree test runs only on macOS and Linux. On Windows,
+  `taskkill` stops the tree, but no test checks it yet.
+- The askpass bridge in the Flatpak is not done. Phase 6 adds it.
 
 ## Phase 5: Blame, file history and conflicts
 
