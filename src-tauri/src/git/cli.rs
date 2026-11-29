@@ -1,6 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
+use std::sync::Arc;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, ChildStdout, Command};
@@ -19,6 +20,8 @@ use super::GitError;
 #[derive(Debug, Clone)]
 pub struct GitCli {
     program: PathBuf,
+    /// Extra environment for every call. `None` removes the variable.
+    env: Arc<Vec<(OsString, Option<OsString>)>>,
 }
 
 /// Captured output of a successful Git invocation.
@@ -46,7 +49,35 @@ impl GitCli {
     pub fn new(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
+            env: Arc::default(),
         }
+    }
+
+    /// Returns a copy that sets `key` to `value` for every call.
+    pub fn with_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        Arc::make_mut(&mut self.env).push((key.into(), Some(value.into())));
+        self
+    }
+
+    /// Returns a copy that removes `key` from the environment of every call.
+    pub fn without_env(mut self, key: impl Into<OsString>) -> Self {
+        Arc::make_mut(&mut self.env).push((key.into(), None));
+        self
+    }
+
+    /// Returns the value that `key` has for Git: the override from
+    /// [`with_env`](Self::with_env) or [`without_env`](Self::without_env)
+    /// if there is one, else the value in Canopy's own environment.
+    pub fn env_var(&self, key: &str) -> Option<OsString> {
+        match self.env.iter().rev().find(|(k, _)| k == key) {
+            Some((_, value)) => value.clone(),
+            None => std::env::var_os(key),
+        }
+    }
+
+    /// The program that is started, as given (usually `git`).
+    pub fn program(&self) -> &Path {
+        &self.program
     }
 
     /// Runs `git <args>` in `cwd` (or the current directory) and captures output.
@@ -121,6 +152,12 @@ impl GitCli {
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        for (key, value) in self.env.iter() {
+            match value {
+                Some(value) => cmd.env(key, value),
+                None => cmd.env_remove(key),
+            };
+        }
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
         }
