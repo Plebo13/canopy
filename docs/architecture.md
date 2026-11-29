@@ -174,6 +174,46 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   8 `git` processes at the same time. The list reloads when the window gets
   focus.
 
+### Branches, remotes and tags
+
+- `GitCli::refs` (`src-tauri/src/git/refs.rs`) reads all branches, remote
+  branches and tags in one `git for-each-ref` call. Each field ends with NUL,
+  so no name can break the parse.
+- Ahead/behind counts come from `%(upstream:track,nobracket)`. Git
+  translates this text (`ahead 2`), so this read and `git remote -v` run
+  with `LC_ALL=C`. Only the language of Git's messages changes.
+- Remote branches are grouped by the longest configured remote name, because
+  remote names can contain `/`. `refs/remotes/<remote>/HEAD` is left out.
+- Remote URLs come from `git remote -v`, so `insteadOf` and `pushurl` apply.
+  Passwords in URLs are masked.
+- Branch changes are in `src-tauri/src/git/ops/branches.rs`:
+
+  | Action                 | Git commands                                                                           |
+  | ---------------------- | -------------------------------------------------------------------------------------- |
+  | Check out a branch     | `switch --no-guess --end-of-options <name>`                                            |
+  | Check out a remote one | `switch --no-track --create=<local> <full ref>`, `branch --set-upstream-to=<full ref>` |
+  | Check out a tag        | `switch --detach <commit>`                                                             |
+  | Create                 | `branch <name> <start>` or `switch --create=<name> <start>`                            |
+  | Rename                 | `branch --move <old> <new>`                                                            |
+  | Delete                 | `branch -d <name>`, or `-D` after the second confirmation                              |
+
+- Existing refs come from the UI as full ref names or commit hashes, never
+  as short names. `--end-of-options` (Git 2.24) stops a name that starts
+  with `-` from being read as an option. Git refuses to create such names,
+  but they can exist.
+- New names are checked with `git check-ref-format refs/heads/<name>`. The
+  full name stops `@{-1}` from being expanded.
+- A remote checkout does not use `--track <short name>`: a local branch
+  called `origin/x` would make the short name ambiguous.
+- Delete without force counts the commits that are not in the upstream (or
+  in `HEAD` without upstream), as `git branch -d` does. Then the UI can name
+  the number of commits in the second confirmation, and Canopy does not
+  read Git's translated message. The journal keeps the deleted commit.
+- Create follows the user's `branch.autoSetupMerge`; Canopy does not pass
+  `--track` or `--no-track`.
+- The sidebar is one ARIA tree with one focus stop. Long lists show 500 rows
+  each; the filter finds the rest.
+
 ### Commit history
 
 - `GitCli::log` starts one `git log` process per history view and reads its
@@ -194,8 +234,10 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   like that too. At most 5000 files are listed.
 - The list renders only the visible rows (`CommitList.svelte`). It loads the
   next page when fewer than 100 loaded rows are left below the viewport.
-- A history reloads when its tab is shown or the window gets focus, but only
-  if `HEAD` moved.
+- A history reloads when its tab is shown, the window gets focus, or a
+  change finishes, but only if a ref moved. `ref_fingerprint` hashes the
+  same ref snapshot that the journal uses (`HEAD`, branches, remote
+  branches, tags, stash), so a new tag or a fetch also reloads it.
 
 ### Diff viewer
 
@@ -336,7 +378,7 @@ commit-graph file, the first page of `git log --date-order` takes about
 
 ```
 src-tauri/
-  src/git/        Git layer: CLI wrapper, status, log, diff, config, command observer (no Tauri imports)
+  src/git/        Git layer: CLI wrapper, status, log, diff, refs, config, command observer (no Tauri imports)
   src/git/ops/    Command layer: the only place that changes a repository
   src/journal.rs  Mutation journal files
   src/command_log.rs  Sends command records to the frontend

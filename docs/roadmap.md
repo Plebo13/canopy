@@ -189,19 +189,30 @@ Limits (later work):
 
 ## Phase 3: Branches and remotes
 
-- [ ] Sidebar: local branches, remote branches grouped by remote, tags.
+- [x] Sidebar: local branches, remote branches grouped by remote, tags.
       Filter field. Current branch marked.
-- [ ] Ahead/behind counts against the upstream for each local branch, read in
+- [x] Ahead/behind counts against the upstream for each local branch, read in
       one `git for-each-ref` call (`%(upstream:track)`).
-- [ ] Check out a local branch, a remote branch (creates a tracking branch) and
+- [x] Check out a local branch, a remote branch (creates a tracking branch) and
       a tag or commit (detached, with a notice).
-- [ ] Create, rename and delete a branch. Delete of an unmerged branch needs a
+- [x] Create, rename and delete a branch. Delete of an unmerged branch needs a
       second confirmation (`-D`).
-- [ ] Remotes list with fetch and push URLs (masked).
-- [ ] History refreshes when any ref changes, not only `HEAD` (bug fix below).
+- [x] Remotes list with fetch and push URLs (masked).
+- [x] History refreshes when any ref changes, not only `HEAD` (bug fix below).
 
 Acceptance: integration tests for each action, including names with `/`, `#`,
 non-ASCII characters and names that start with `-`.
+
+Limits (later work):
+
+- Remote branches cannot be deleted yet. This needs `git push --delete`
+  (phase 4).
+- Tags can be checked out, but not created or deleted. Remotes can be
+  listed, but not added, edited or removed.
+- Ahead/behind counts are as new as the last fetch.
+- The sidebar has a fixed width.
+- Ref names that are not valid UTF-8 show replacement characters. Canopy
+  cannot act on them.
 
 ## Phase 4: Remote and history operations
 
@@ -269,9 +280,9 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 - [ ] History: `select()` with an index out of range does not cancel the
       pending details timer, and it does not clear `detailsError`. An old error
       can stay on screen. (`src/lib/stores/history.svelte.ts`)
-- [ ] History: `checkForChanges()` only compares HEAD. New or moved branches and
-      tags do not show until the next reload.
-- [ ] History: an error from `checkForChanges()` stays visible after the next
+- [x] History: `checkForChanges()` only compares HEAD. New or moved branches and
+      tags do not show until the next reload. Fixed with `ref_fingerprint`.
+- [x] History: an error from `checkForChanges()` stays visible after the next
       successful check.
 - [x] History: the details cache removed the oldest entry, not the least
       recently used one. Fixed with `LruCache`.
