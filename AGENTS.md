@@ -127,11 +127,15 @@ apply, pop, drop), cherry-pick, revert, reset, worktrees, blame, file history,
 conflict resolver (3-way view for merge, cherry-pick and revert), command log,
 effective-config view.
 
+Added to scope by the board (November 2026), planned after the release work in
+`docs/roadmap.md`: interactive rebase UI, submodules, Git LFS, git-flow, image
+diffs.
+
 Planned, but not in the current round: branch graph lanes (the history shows
 refs, but no lane graph yet).
 
-Out of scope until discussed: interactive rebase UI, submodules,
-hosting-provider integrations (PRs, issues), plugins.
+Out of scope until discussed: hosting-provider integrations (PRs, issues,
+notifications), plugins.
 
 ## Testing
 

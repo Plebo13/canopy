@@ -31,34 +31,38 @@ Status markers:
 - [x] Diff viewer for files in a commit, inline and side by side
 - [x] CI on macOS, Windows and Linux (fmt, clippy, Rust tests, lint, type check, frontend tests)
 
-## Gap check (November 2026)
+## Gap check against Fork (November 2026)
 
-| Feature                                      | State   | Notes                                                                                |
-| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------ |
-| `git` CLI wrapper (args as array, cancel)    | Done    | `GitCli` in `src-tauri/src/git/cli.rs`                                               |
-| Command layer with mutation journal          | Missing | No mutation exists yet                                                               |
-| Command log pane                             | Missing |                                                                                      |
-| Effective-config view                        | Missing |                                                                                      |
-| Git version check                            | Partial | `git_version` shows the version in the status bar. No minimum, no clear error.       |
-| Status parsing (porcelain v2, `-z`)          | Missing |                                                                                      |
-| Test fixture generator                       | Partial | `test_support.rs` makes a repo with one commit. No `includeIf`, no `core.hooksPath`. |
-| Diff parser for working tree and index       | Partial | `PatchParser` works on any patch. Only commit diffs call it now.                     |
-| Status view, staging, discard, commit, amend | Missing |                                                                                      |
-| Branch sidebar, checkout, branch actions     | Missing | The history shows branch and tag labels only.                                        |
-| Remotes, ahead/behind                        | Missing |                                                                                      |
-| Fetch, pull, push, clone, init               | Missing | `GIT_TERMINAL_PROMPT=0` is set. Credential design is in `architecture.md`.           |
-| Stash, cherry-pick, revert, reset            | Missing |                                                                                      |
-| Merge                                        | Missing | Needed to start a merge conflict from the app                                        |
-| Worktrees                                    | Missing |                                                                                      |
-| Blame, file history                          | Missing |                                                                                      |
-| Conflict editor                              | Missing |                                                                                      |
-| Theme toggle (light, dark, system)           | Partial | The theme follows the system (`prefers-color-scheme`). No toggle.                    |
-| Keyboard navigation                          | Partial | Tab bar, repository list and commit list. Cmd/Ctrl+O and Cmd/Ctrl+T.                 |
-| Release packaging                            | Missing | `bundle.targets` is `all`, but no release workflow, no Flatpak.                      |
+Phases 1 to 5 give the daily workflow of [Fork](https://git-fork.com): clone,
+line staging, commit and amend, branches, merge, fetch, pull and push, stash,
+cherry-pick, revert, reset, blame, file history and the 3-way conflict editor.
+Canopy also has worktrees, the command log, the effective-config view and
+Linux support. Fork does not have these.
+
+| Fork feature                                     | State                                     | Planned in |
+| ------------------------------------------------ | ----------------------------------------- | ---------- |
+| Tags: create, delete, push                       | Missing. Tags are listed and checked out. | Phase 7    |
+| Remotes: add, edit, remove; delete remote branch | Missing. Remotes are listed.              | Phase 7    |
+| Continue or abort a stopped rebase               | Missing                                   | Phase 7    |
+| Commit search                                    | Missing                                   | Phase 7    |
+| Recent commit messages                           | Missing                                   | Phase 7    |
+| Diff: ignore whitespace                          | Missing                                   | Phase 7    |
+| Interactive rebase                               | Missing                                   | Phase 8    |
+| Submodules                                       | Missing                                   | Phase 8    |
+| Git LFS                                          | Missing. LFS filters run through `git`.   | Phase 8    |
+| Git-flow                                         | Missing                                   | Phase 8    |
+| Image diffs                                      | Missing                                   | Phase 8    |
+| Branch graph lanes, all branches in history      | Missing                                   | Later      |
+| Simple rebase onto another branch                | Missing                                   | Later      |
+| Stashes in the commit list                       | Missing                                   | Later      |
+| Browse the file tree at a commit                 | Missing                                   | Later      |
+| Restore lost commits (reflog)                    | Missing                                   | Later      |
+| Diff: highlight changed words                    | Missing                                   | Later      |
+| GitHub notifications                             | Refused (decision 7)                      | Never      |
 
 ## Phase 0: Gap check and plan
 
-- [x] Gap check (table above)
+- [x] Gap check against Fork (table above)
 - [x] Principles and new scope in `AGENTS.md`
 - [x] Credential design in [architecture.md](architecture.md#credentials-for-fetch-pull-push-and-clone)
 
@@ -287,16 +291,75 @@ Limits (later work):
 - [ ] Release workflow on version tags: Windows (MSI and NSIS), macOS (DMG,
       Intel and Apple Silicon), Linux (deb, rpm, AppImage), Flatpak manifest.
       Bundles are unsigned (see the decisions).
+- [ ] Flatpak: Git runs on the host with `flatpak-spawn --host`, and the
+      askpass bridge works through the shared runtime folder (see
+      [architecture.md](architecture.md#flatpak)).
 
 Acceptance: the release workflow builds all bundles in a dry run on a branch.
+
+## Phase 7: Fork parity
+
+Starts after phase 6 (decision 5). These features close the gaps to Fork that
+are in scope today.
+
+- [ ] Tags: create a lightweight or annotated tag on any commit, delete a
+      tag (with confirmation), push one tag or all tags, delete a remote tag
+      (with confirmation).
+- [ ] Remotes: add, rename, change the URL, remove (with confirmation).
+      Delete a remote branch with `git push <remote> --delete` (with
+      confirmation).
+- [ ] Rebase in progress: when a rebase stops (for example a pull with
+      `pull.rebase=true`), a banner shows Continue, Skip and Abort. Conflicts
+      open the conflict editor.
+- [ ] History search: filter by message, author and commit hash. The text is
+      a fixed string, not a pattern (`--fixed-strings`). Results stream like
+      the normal history.
+- [ ] Commit editor: pick one of the last 20 commit messages of the
+      repository.
+- [ ] Diff: an option to ignore whitespace changes (`-w`) in all diff views.
+      Hunk and line staging is off while the option is on.
+
+Acceptance: integration tests for each Git action, including tag and remote
+names that start with `-`, a rejected remote-branch delete, and a rebase that
+stops on a conflict and is continued, skipped and aborted.
+
+## Phase 8: Fork features added by the board
+
+Starts after phase 7 (decisions 5 and 6). Each feature needs a short design in
+`architecture.md` before code. The board reviews the design first.
+
+- [ ] Interactive rebase: reorder, reword, squash, fixup, edit and drop the
+      commits of the current branch. It uses the rebase banner from phase 7 and
+      the conflict editor. A warning shows when the commits are on a remote
+      branch. Open design point: how Canopy gives Git the todo list
+      (`GIT_SEQUENCE_EDITOR` for this command only) without a change to the
+      user's `sequence.editor` or hooks.
+- [ ] Submodules: list submodules with their state, init and update (also
+      recursive), open a submodule in a tab, show a changed submodule in the
+      Changes view as a commit change. Clone can recurse into submodules.
+- [ ] Git LFS: use the user's `git lfs`; show a message when it is not
+      installed. Mark LFS files in the file lists and diffs. Track and untrack
+      a pattern. Fetch and pull LFS objects with progress and cancel.
+- [ ] Git-flow: start and finish feature, release and hotfix branches with
+      the names from the `gitflow.*` config. Open design point: run the
+      `git flow` extension when it is installed, or run plain Git commands
+      through the command layer.
+- [ ] Image diffs: show the old and new image side by side with their size
+      for PNG, JPEG, GIF, WebP, BMP and ICO. SVG shows as an image only, never
+      as inline markup. Images over 20 MB show only the size.
+
+Acceptance: integration tests for each Git action with the test fixture.
+No test reaches the internet: LFS tests use a local remote.
 
 ## Later (not in this round)
 
 - [ ] Branch graph lanes and an option to show all branches in the history
 - [ ] Simple rebase onto another branch (uses the conflict editor)
-- [ ] Operation-log undo (uses the journal from phase 1)
+- [ ] Operation-log undo (uses the journal from phase 1) and a reflog view
 - [ ] Resizable panes and columns
-- [ ] Diff: ignore whitespace, highlight changed words
+- [ ] Diff: highlight changed words
+- [ ] Stashes in the commit list
+- [ ] Browse the file tree at a commit
 
 ## Known bugs
 
@@ -329,3 +392,11 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
    setup works fully. The app has no sandbox. See
    [architecture.md](architecture.md#flatpak). Publishing to Flathub is a
    separate decision.
+5. **Order after phase 5** (board, November 2026): phase 6 (polish, bugs,
+   release) first, then phase 7 (Fork parity), then phase 8.
+6. **Scope added for 1.0** (board, November 2026): interactive rebase UI,
+   submodules, Git LFS, git-flow and image diffs (phase 8). Branch graph lanes,
+   simple rebase onto a branch, stashes in the commit list, the file tree at a
+   commit and the reflog stay in "Later".
+7. **No GitHub notifications** and no other hosting-provider integrations.
+   They need network calls to a provider and break "Private by default".
