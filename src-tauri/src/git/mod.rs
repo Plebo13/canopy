@@ -16,6 +16,7 @@ mod observe;
 pub mod ops;
 pub(crate) mod patch;
 pub(crate) mod path;
+mod refs;
 mod repo;
 mod scan;
 mod status;
@@ -33,6 +34,7 @@ pub use log::{
 pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
 pub use patch::{Direction, HunkRange, HunkSelection, RawPatch};
 pub use path::RepoPath;
+pub use refs::{LocalBranch, Refs, Remote, RemoteBranch, Tag, Upstream};
 pub use repo::Head;
 pub use scan::find_repositories;
 pub use status::{

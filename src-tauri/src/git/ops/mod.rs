@@ -51,7 +51,7 @@ pub struct JournalEntry {
 }
 
 /// Where `HEAD` was.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeadState {
     /// The branch `HEAD` points to, for example `refs/heads/main`.
@@ -176,7 +176,7 @@ impl Ops {
 }
 
 /// `HEAD` and the tracked refs at one moment.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct RefSnapshot {
     pub head: HeadState,
     /// Ref name to object ID.
