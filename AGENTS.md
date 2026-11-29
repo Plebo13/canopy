@@ -121,18 +121,15 @@ Write it in Simplified Technical English (ASD-STE100 style):
 ## Scope: what Canopy does and doesn't do (for now)
 
 In scope: repository list, open/clone/init, stage/unstage (file, hunk, line),
-discard, commit and amend, history, branches and tags, remotes, merge, simple
-rebase, fetch/pull/push, diff viewer (inline and side by side), stash (push,
-apply, pop, drop), cherry-pick, revert, reset, worktrees, blame, file history,
-conflict resolver (3-way view for merge, cherry-pick and revert), command log,
-effective-config view.
+discard, commit and amend, history with branch graph lanes, branches and tags,
+remotes, merge, simple rebase, fetch/pull/push, diff viewer (inline and side by
+side), stash (push, apply, pop, drop), cherry-pick, revert, reset, worktrees,
+blame, file history, conflict resolver (3-way view for merge, cherry-pick,
+revert and rebase), command log, effective-config view.
 
 Added to scope by the board (November 2026), planned after the release work in
 `docs/roadmap.md`: interactive rebase UI, submodules, Git LFS, git-flow, image
 diffs.
-
-Planned, but not in the current round: branch graph lanes (the history shows
-refs, but no lane graph yet).
 
 Out of scope until discussed: hosting-provider integrations (PRs, issues,
 notifications), plugins.
