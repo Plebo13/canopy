@@ -319,18 +319,20 @@ mod tests {
 
     #[tokio::test]
     async fn file_names_are_never_patterns() {
+        // `[ab].txt` is a glob that matches `a.txt`. Windows does not allow
+        // `*` or `?` in file names, but it allows brackets.
         let f = Fixture::with_commit().await;
         f.write("a.txt", "a\n");
-        f.write("*.txt", "star\n");
+        f.write("[ab].txt", "pattern\n");
         ops(&f)
-            .discard_paths(&f.repo, &[], &[RepoPath::new("*.txt")], &token())
+            .discard_paths(&f.repo, &[], &[RepoPath::new("[ab].txt")], &token())
             .await
             .unwrap();
         assert!(
             f.repo.join("a.txt").exists(),
             "a pattern would delete a.txt"
         );
-        assert!(!f.repo.join("*.txt").exists());
+        assert!(!f.repo.join("[ab].txt").exists());
     }
 
     #[tokio::test]
