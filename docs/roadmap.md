@@ -100,7 +100,7 @@ cancelled mutation is recorded as cancelled.
 ### 1.3 Git version check
 
 - [ ] Parse `git version X.Y.Z` (also `X.Y.Z.windows.N` and `(Apple Git-N)`).
-- [ ] Minimum version 2.34 (see the open questions). An older Git shows a
+- [ ] Minimum version 2.34 (see the decisions). An older Git shows a
       blocking message with the found version, the found path and the minimum.
 - [ ] Git not found shows a message with install links per OS.
 
@@ -238,7 +238,7 @@ revert, including a delete/modify conflict and a file with CRLF line endings.
       Every action can be reached with the keyboard only.
 - [ ] Release workflow on version tags: Windows (MSI and NSIS), macOS (DMG,
       Intel and Apple Silicon), Linux (deb, rpm, AppImage), Flatpak manifest.
-      See the open questions about signing.
+      Bundles are unsigned (see the decisions).
 
 Acceptance: the release workflow builds all bundles in a dry run on a branch.
 
@@ -266,17 +266,18 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
       builds ran on these OSes.
 
-## Open questions
+## Decisions
 
-1. **Minimum Git version.** Proposal: 2.34 (Ubuntu 22.04). It has
-   `--force-if-includes`, `git switch`/`restore` and `config --show-scope`.
-   Debian 11 (Git 2.30) would then be unsupported.
-2. **Merge and rebase.** Merge is not in the requested phases, but the conflict
-   editor needs a way to start a merge. Proposal: merge in phase 4, rebase later.
-3. **Release signing.** macOS notarization needs an Apple Developer account.
-   Windows signing needs a certificate. Without them the bundles are unsigned
-   and the OS shows a warning.
-4. **Flatpak.** Git inside the sandbox does not see the credential helpers and
-   `ssh` setup of the host unless the manifest allows it. See
+1. **Minimum Git version: 2.34** (proposed, waiting for approval). The
+   features Canopy uses need at least 2.30 (`--force-if-includes`). 2.34 makes
+   `ort` the default merge strategy, so conflicts look the same on every
+   supported system, and the conflict tests check one behavior only.
+   Ubuntu 22.04 ships 2.34. Debian 11 (2.30) is out of long-term support.
+2. **Merge** is part of phase 4. Rebase comes later.
+3. **Release bundles are unsigned** for now. There is no Apple Developer
+   account and no Windows code-signing certificate. The README tells users how
+   to open an unsigned app on macOS and Windows.
+4. **Flatpak runs the host's Git** with `flatpak-spawn --host`, so the user's
+   setup works fully. The app has no sandbox. See
    [architecture.md](architecture.md#flatpak). Publishing to Flathub is a
    separate decision.
