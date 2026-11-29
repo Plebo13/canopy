@@ -341,9 +341,12 @@ impl GitCli {
             .env("GIT_LITERAL_PATHSPECS", "1")
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
-            // `ProcessTree` kills the process and its children; this is the
-            // fallback if it could not.
-            .kill_on_drop(true);
+            // `ProcessTree` kills the process and its children. On macOS and
+            // Linux this is a fallback. On Windows it stays off: `taskkill /T`
+            // finds the children through the parent, so the parent must
+            // still run when `ProcessTree` is dropped, and the order in which
+            // a cancelled future drops its parts is not fixed.
+            .kill_on_drop(cfg!(unix));
         ProcessTree::prepare(&mut cmd);
         for (key, value) in self.env.iter() {
             match value {
