@@ -20,11 +20,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::askpass::Askpass;
 use super::{CancelToken, CommandObserver, CommandRecord, GitCli, GitError};
 
 mod branches;
+mod remote;
 mod worktree;
 
+pub use remote::{FetchTarget, Progress, PushMode};
 pub use worktree::PatchAction;
 
 /// Stores journal entries. Implementations must not fail the operation:
@@ -89,6 +92,8 @@ const TRACKED_REFS: [&str; 4] = ["refs/heads", "refs/remotes", "refs/tags", "ref
 pub struct Ops {
     git: GitCli,
     journal: Arc<dyn Journal>,
+    /// Lets network operations ask for credentials. `None` in most tests.
+    askpass: Option<Askpass>,
     /// One lock per repository, so mutations on it run one after the other.
     locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -98,8 +103,15 @@ impl Ops {
         Self {
             git,
             journal,
+            askpass: None,
             locks: Mutex::default(),
         }
+    }
+
+    /// Returns a copy that shows Git's credential prompts through `askpass`.
+    pub fn with_askpass(mut self, askpass: Askpass) -> Self {
+        self.askpass = Some(askpass);
+        self
     }
 
     /// Runs `change` as one journaled mutation of `repo`.

@@ -80,6 +80,14 @@ impl GitCli {
         git
     }
 
+    /// A copy whose commands are marked as mutations, for changes that have
+    /// no repository to journal yet (clone, init).
+    pub(in crate::git) fn as_mutation(&self) -> Self {
+        let mut git = self.clone();
+        git.mutation = true;
+        git
+    }
+
     /// Starts recording one command, if there is an observer.
     fn recorder(&self, cwd: Option<&Path>, args: &[OsString]) -> Option<Recorder> {
         self.observer
