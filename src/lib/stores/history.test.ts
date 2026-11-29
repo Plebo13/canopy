@@ -163,7 +163,7 @@ describe('History file diffs', () => {
 describe('History select out of range', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('clears an old details error', async () => {
+  it.each([-1, 3])('clears an old details error on select(%i)', async (index) => {
     vi.useFakeTimers()
     mockBackend(3, { fingerprint: 'a' }, { fail: true })
     const history = new History('/repo')
@@ -171,7 +171,7 @@ describe('History select out of range', () => {
     await vi.advanceTimersByTimeAsync(200)
     expect(history.detailsError).toContain('details failed')
 
-    history.select(-1)
+    history.select(index)
 
     expect(history.detailsError).toBeNull()
     expect(history.details).toBeNull()
