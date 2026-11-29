@@ -1,16 +1,18 @@
-import { errorMessage, gitVersion } from '../api/git'
+import { errorMessage, gitInfo as fetchGitInfo, type GitInfo } from '../api/git'
 
 /** App-wide state about the Git installation. */
 export const gitInfo = $state({
-  version: null as string | null,
+  info: null as GitInfo | null,
+  /** Git could not be started at all. */
   error: null as string | null,
 })
 
 export async function loadGitInfo(): Promise<void> {
   try {
-    gitInfo.version = await gitVersion()
+    gitInfo.info = await fetchGitInfo()
     gitInfo.error = null
   } catch (err) {
+    gitInfo.info = null
     gitInfo.error = errorMessage(err)
   }
 }

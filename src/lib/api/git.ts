@@ -13,7 +13,25 @@ export function errorMessage(err: unknown): string {
   return String(err)
 }
 
-/** Returns the installed Git version, for example `git version 2.47.0`. */
-export function gitVersion(): Promise<string> {
-  return invoke<string>('git_version')
+export interface GitVersion {
+  major: number
+  minor: number
+  patch: number
+}
+
+/** What the backend knows about the Git it starts (see `GitInfo` in Rust). */
+export interface GitInfo {
+  /** Full output of `git --version`. */
+  versionText: string
+  version: GitVersion | null
+  /** Where Git was found on `PATH`. */
+  path: string | null
+  /** The oldest supported version, for example `2.34.0`. */
+  minimum: string
+  supported: boolean
+}
+
+/** Returns the installed Git version and whether Canopy supports it. */
+export function gitInfo(): Promise<GitInfo> {
+  return invoke<GitInfo>('git_info')
 }

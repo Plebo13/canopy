@@ -12,6 +12,7 @@ mod error;
 mod log;
 mod repo;
 mod scan;
+mod version;
 
 pub use cli::{GitCli, GitOutput, GitProcess};
 pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
@@ -21,6 +22,7 @@ pub use log::{
 };
 pub use repo::Head;
 pub use scan::find_repositories;
+pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
 
 #[cfg(test)]
 pub(crate) mod test_support;

@@ -5,8 +5,8 @@
 <footer class="status-bar" aria-live="polite">
   {#if gitInfo.error}
     <span class="error">Git not available: {gitInfo.error}</span>
-  {:else if gitInfo.version}
-    <span>{gitInfo.version}</span>
+  {:else if gitInfo.info}
+    <span class:error={!gitInfo.info.supported}>{gitInfo.info.versionText}</span>
   {:else}
     <span>Detecting Git…</span>
   {/if}

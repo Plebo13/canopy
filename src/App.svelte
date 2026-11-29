@@ -2,13 +2,17 @@
   import { onMount } from 'svelte'
   import RepositoryManager from './lib/components/RepositoryManager.svelte'
   import RepositoryView from './lib/components/RepositoryView.svelte'
+  import GitProblem from './lib/components/GitProblem.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
-  import { loadGitInfo } from './lib/stores/git.svelte'
+  import { gitInfo, loadGitInfo } from './lib/stores/git.svelte'
   import { repos } from './lib/stores/repos.svelte'
   import { panelId } from './lib/tabs'
 
   const isMac = navigator.userAgent.includes('Mac')
+
+  /** Git is missing or too old: the app cannot work, so only the problem dialog is usable. */
+  const gitBlocked = $derived(gitInfo.error !== null || gitInfo.info?.supported === false)
 
   onMount(() => {
     loadGitInfo()
@@ -32,7 +36,7 @@
 
 <svelte:window onkeydown={onKeydown} onfocus={() => repos.refresh()} />
 
-<div class="shell">
+<div class="shell" inert={gitBlocked}>
   <TabBar />
   <main class="content">
     <div id={panelId(null)} class="panel" role="tabpanel" hidden={repos.tabs.active !== null}>
@@ -50,6 +54,10 @@
   </main>
   <StatusBar />
 </div>
+
+{#if gitBlocked}
+  <GitProblem />
+{/if}
 
 <style>
   .shell {

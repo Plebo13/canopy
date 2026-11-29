@@ -33,7 +33,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::git::git_version,
+            commands::git::git_info,
             commands::repos::list_repositories,
             commands::repos::add_repository,
             commands::repos::remove_repository,
