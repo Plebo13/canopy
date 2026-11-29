@@ -56,8 +56,64 @@ of your repositories.
 
 Canopy needs Git 2.34 or later on your `PATH`.
 
-No release is available yet. To try Canopy, build it from source.
+Download a bundle from the
+[Releases page](https://github.com/Plebo13/canopy/releases).
+The board publishes each release. No release is available until then.
+To try Canopy before that, build it from source.
 Refer to [Development setup](#development-setup).
+
+| Platform | Bundles                                              |
+| -------- | ---------------------------------------------------- |
+| macOS    | DMG for Apple Silicon (`aarch64`) and Intel (`x64`). |
+| Windows  | MSI and NSIS installer (`-setup.exe`).               |
+| Linux    | `.deb`, `.rpm` and `.AppImage`.                      |
+
+The bundles are **not signed**. There is no Apple Developer account and no
+Windows code-signing certificate. macOS and Windows show a warning when you
+open Canopy for the first time. The steps below remove the warning.
+
+Each release also has a file named `SHA256SUMS.txt`.
+Use it to check that your download is complete and unchanged.
+
+### macOS
+
+1. Download the DMG that matches your Mac.
+   Choose `aarch64` for Apple Silicon and `x64` for Intel.
+2. Open the DMG. Drag **Canopy** to the **Applications** folder.
+3. Open **Canopy** from the **Applications** folder.
+   macOS shows a message that it cannot check the app. Click **Done**.
+4. Open **System Settings**, then **Privacy & Security**.
+5. Scroll to the **Security** section. Click **Open Anyway** next to Canopy.
+6. Enter your password. Click **Open**.
+
+If macOS says that Canopy is damaged, remove the quarantine flag.
+Run this command in a terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Canopy.app
+```
+
+### Windows
+
+1. Download the MSI or the NSIS installer (`-setup.exe`).
+2. Run the installer.
+   Windows SmartScreen shows the message **Windows protected your PC**.
+3. Click **More info**.
+4. Click **Run anyway**.
+5. Follow the steps of the installer.
+
+### Linux
+
+Install the bundle for your distribution:
+
+- Debian and Ubuntu: `sudo apt install ./Canopy_*.deb`
+- Fedora and openSUSE: `sudo dnf install ./Canopy-*.rpm`
+- Other distributions: make the AppImage executable and run it.
+
+  ```sh
+  chmod +x Canopy_*.AppImage
+  ./Canopy_*.AppImage
+  ```
 
 ## Development setup
 
@@ -91,6 +147,24 @@ Run this command to make a production bundle:
 ```sh
 pnpm tauri build
 ```
+
+### Make a release
+
+The workflow `.github/workflows/release.yml` builds the release bundles.
+
+1. Set the same version in `package.json`, `src-tauri/Cargo.toml` and
+   `src-tauri/tauri.conf.json`.
+2. Push a tag that names the version, for example `v0.1.0`.
+3. The workflow builds all bundles. It creates a **draft** release with the
+   bundles and `SHA256SUMS.txt`.
+4. Check the draft. Then publish it on GitHub.
+
+The workflow stops when the tag and the version do not match.
+
+To test the build without a release, start the workflow by hand
+(**Actions**, **Release**, **Run workflow**) or open a pull request that
+changes the workflow. The bundles are then workflow artifacts. No release is
+created.
 
 ### Test the app
 

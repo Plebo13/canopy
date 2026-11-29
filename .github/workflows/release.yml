@@ -3,9 +3,15 @@ name: Release
 # A push of a tag `v*` builds all bundles and creates a draft GitHub release.
 # A manual run (workflow_dispatch) builds the same bundles as a dry run: it
 # uploads them as workflow artifacts and creates no release.
+# A pull request that changes the release setup runs the same dry run, because
+# a manual run needs the workflow file on the default branch.
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - src-tauri/tauri.conf.json
   workflow_dispatch:
 
 # Build jobs only read the repository. Only the `release` job gets write access.
@@ -79,7 +85,7 @@ jobs:
       # A tag must name the version in the app. The check stops a release
       # with a wrong version number before the long build starts.
       - name: Check that the tag matches the app version
-        if: github.event_name == 'push'
+        if: github.ref_type == 'tag'
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
@@ -127,10 +133,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Runs only for a tag push. A manual run never creates a release.
+  # Runs only for a tag. A manual run or a pull request never creates a release.
   release:
     name: Draft release
-    if: github.event_name == 'push'
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     permissions:
