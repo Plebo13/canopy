@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::task::JoinHandle;
 
@@ -121,15 +121,52 @@ impl GitCli {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let args = collect_args(args);
+        self.run_inner(cwd, collect_args(args), None).await
+    }
+
+    /// Like [`run`](Self::run), but writes `input` to Git's stdin, for
+    /// example a patch for `git apply -` or a message for `git commit -F -`.
+    pub async fn run_with_input<I, S>(
+        &self,
+        cwd: Option<&Path>,
+        args: I,
+        input: Vec<u8>,
+    ) -> Result<GitOutput, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.run_inner(cwd, collect_args(args), Some(input)).await
+    }
+
+    async fn run_inner(
+        &self,
+        cwd: Option<&Path>,
+        args: Vec<OsString>,
+        input: Option<Vec<u8>>,
+    ) -> Result<GitOutput, GitError> {
         // Dropping this future drops the recorder too; it then reports "stopped".
         let recorder = self.recorder(cwd, &args);
-        let output = match self
-            .command(cwd, &args)
-            .stdout(Stdio::piped())
-            .output()
-            .await
-        {
+        let mut cmd = self.command(cwd, &args);
+        cmd.stdout(Stdio::piped());
+        if input.is_some() {
+            cmd.stdin(Stdio::piped());
+        }
+        let result = match cmd.spawn() {
+            Ok(mut child) => {
+                if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+                    // Write in the background: Git may fill its output pipes
+                    // before it has read all input.
+                    tokio::spawn(async move {
+                        let _ = stdin.write_all(&input).await;
+                        // Dropping `stdin` closes it, so Git sees the end.
+                    });
+                }
+                child.wait_with_output().await
+            }
+            Err(err) => Err(err),
+        };
+        let output = match result {
             Ok(output) => output,
             Err(source) => {
                 let err = self.spawn_error(source);
@@ -380,6 +417,27 @@ mod tests {
 
         assert!(result.is_err());
         assert!(!dir.path().join("pwned").exists());
+    }
+
+    #[tokio::test]
+    async fn passes_input_on_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = GitCli::default();
+        git.run(Some(dir.path()), ["init", "--quiet"])
+            .await
+            .unwrap();
+        let out = git
+            .run_with_input(
+                Some(dir.path()),
+                ["hash-object", "--stdin"],
+                b"hello\n".to_vec(),
+            )
+            .await
+            .unwrap()
+            .stdout_string()
+            .unwrap();
+        // `git hash-object` of "hello\n" with SHA-1.
+        assert_eq!(out.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
     }
 
     #[tokio::test]
