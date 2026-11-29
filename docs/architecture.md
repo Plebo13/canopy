@@ -193,15 +193,21 @@ A setting for the Git executable path follows if users need it.
 
 #### Flatpak
 
-In the sandbox, Git cannot see the host's credential helpers or `ssh` setup by
-default. Two options; the choice is made in phase 6:
+Decided: the Flatpak runs the host's Git, not a bundled Git.
 
-- Bundle Git and allow `--socket=ssh-auth`,
-  `--talk-name=org.freedesktop.secrets` and the home folder. Agent and
-  `libsecret` work; helpers installed only on the host do not.
-- Run the host's Git with `flatpak-spawn --host`. The user's setup works fully,
-  but the app needs `--talk-name=org.freedesktop.Flatpak`, which removes the
-  sandbox.
+- Git commands run as `flatpak-spawn --host git ...`. The manifest needs
+  `--talk-name=org.freedesktop.Flatpak` and access to the home folder. This
+  removes the sandbox, but credential helpers, `ssh`, hooks and signing on the
+  host work as in the terminal.
+- If the host has no Git, Canopy shows the normal "Git not found" message.
+- `flatpak-spawn --host` does not pass the app's environment. Canopy passes
+  each variable it sets (for example `GIT_LITERAL_PATHSPECS` and the askpass
+  variables) with `--env=`.
+- The host Git cannot start `/app/bin/canopy` as askpass. Canopy writes a
+  small askpass script into `$XDG_RUNTIME_DIR/app/<app-id>/`, a folder that
+  the host and the app share. The script runs
+  `flatpak run --command=canopy <app-id>` with the prompt. The askpass socket
+  is in the same shared folder. Phase 6 checks this on a real Linux desktop.
 
 #### Tests
 
