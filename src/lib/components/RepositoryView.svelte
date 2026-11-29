@@ -14,6 +14,7 @@
   import CommitDetailsPane from './CommitDetailsPane.svelte'
   import CommitList from './CommitList.svelte'
   import DiffView from './DiffView.svelte'
+  import FileView from './FileView.svelte'
   import GitSetupDialog from './GitSetupDialog.svelte'
   import Sidebar from './Sidebar.svelte'
 
@@ -44,6 +45,24 @@
   actions.onChanged = reloadAll
   actions.onConflicts = () => show('changes')
   actions.onOpenRepository = (path) => void repos.addAndOpen(path)
+
+  /** The file whose history or blame is shown instead of the main view. */
+  let fileView = $state<{ path: string; commit: string | null; tab: 'history' | 'blame' } | null>(
+    null,
+  )
+
+  function openFile(path: string, tab: 'history' | 'blame', commit: string | null) {
+    fileView = { path, commit, tab }
+  }
+
+  /** Shows a commit from the file view in the repository history. */
+  async function jumpTo(hash: string) {
+    fileView = null
+    show('history')
+    if (!(await history.reveal(hash))) {
+      actions.notice = `Commit ${shortHash(hash)} is not in the history of the current branch.`
+    }
+  }
 
   let menu = $state.raw<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null)
   let closeHandler: (() => void) | null = null
@@ -207,6 +226,7 @@
   }
 
   function show(next: 'history' | 'changes') {
+    fileView = null
     mode = next
     if (next === 'changes') void changes.refresh()
     else void history.checkForChanges()
@@ -355,8 +375,25 @@
         />
       </div>
       <div class="main">
-        {#if mode === 'changes'}
-          <div class="changes-mode"><ChangesView {changes} /></div>
+        {#if fileView}
+          {#key `${fileView.path}\0${fileView.commit}`}
+            <FileView
+              repo={entry.path}
+              path={fileView.path}
+              commit={fileView.commit}
+              bind:tab={fileView.tab}
+              onjump={jumpTo}
+              onclose={() => (fileView = null)}
+            />
+          {/key}
+        {:else if mode === 'changes'}
+          <div class="changes-mode">
+            <ChangesView
+              {changes}
+              onhistory={(path) => openFile(path, 'history', null)}
+              onblame={(path) => openFile(path, 'blame', null)}
+            />
+          </div>
         {:else}
           {#if history.error}
             <p class="warning" role="alert">{history.error}</p>
@@ -372,6 +409,8 @@
                   file={history.selectedFile}
                   diff={history.diff}
                   error={history.diffError}
+                  onhistory={(path) => openFile(path, 'history', null)}
+                  onblame={(path) => openFile(path, 'blame', history.selectedCommit?.hash ?? null)}
                 />
               </div>
             </div>

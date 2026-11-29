@@ -8,7 +8,15 @@
   import FileStatusList from './FileStatusList.svelte'
   import StagingDiff from './StagingDiff.svelte'
 
-  let { changes }: { changes: Changes } = $props()
+  let {
+    changes,
+    onhistory,
+    onblame,
+  }: {
+    changes: Changes
+    onhistory?: (path: string) => void
+    onblame?: (path: string) => void
+  } = $props()
 
   // A conflicted file opens the conflict editor instead of the diff. It is
   // keyed by the row, so a status refresh does not throw away unsaved work.
@@ -55,7 +63,7 @@
     {#if resolution}
       <ConflictEditor {resolution} />
     {:else}
-      <StagingDiff {changes} />
+      <StagingDiff {changes} {onhistory} {onblame} />
     {/if}
   </div>
 </div>

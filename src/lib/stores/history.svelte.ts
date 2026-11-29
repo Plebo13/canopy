@@ -155,6 +155,19 @@ export class History {
     this.loadSelectedDiff()
   }
 
+  /**
+   * Loads more pages until `hash` is loaded, then selects it. Stops after
+   * `maxPages` pages. Returns false if the commit was not found.
+   */
+  async reveal(hash: string, maxPages = 30): Promise<boolean> {
+    for (let page = 0; page <= maxPages; page++) {
+      if (this.selectHash(hash)) return true
+      if (this.done || this.error) return false
+      await this.loadMore()
+    }
+    return this.selectHash(hash)
+  }
+
   /** Selects a commit by hash, if it is loaded. Returns false if it is not. */
   selectHash(hash: string): boolean {
     const index = this.commits.findIndex((c) => c.hash === hash)

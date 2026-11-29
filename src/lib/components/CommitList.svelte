@@ -1,14 +1,25 @@
 <script lang="ts">
   import { formatTime, shortHash, visibleRange } from '../history'
-  import type { History } from '../stores/history.svelte'
+  import type { Commit } from '../api/history'
   import RefBadges from './RefBadges.svelte'
+
+  /** What the list needs: the history of the repository, or of one file. */
+  interface CommitSource {
+    commits: Commit[]
+    selected: number
+    done: boolean
+    loading: boolean
+    error: string | null
+    loadMore(): Promise<void>
+    select(index: number): void
+  }
 
   let {
     history,
     label,
     oncontextmenu,
   }: {
-    history: History
+    history: CommitSource
     label: string
     /** Opens the menu of the commit at `index`, at the given point. */
     oncontextmenu?: (index: number, x: number, y: number) => void
