@@ -33,7 +33,8 @@ starts `git`:
 
 - Arguments are passed as an array, never as a shell string.
 - `GIT_TERMINAL_PROMPT=0` stops Git from waiting on a prompt the UI cannot
-  answer. Credential handling will need its own design.
+  answer. Prompts go through the askpass bridge instead (see
+  [Credentials](#credentials-for-fetch-pull-push-and-clone)).
 - Calls are async (`tokio::process`). The child process is killed when the
   future is dropped, so callers can cancel any operation.
 - A failure returns `GitError::Failed` with Git's stderr verbatim.
@@ -102,6 +103,112 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   (`toSplitRows` in `src/lib/diff.ts`). The choice is kept in local storage.
   The selected file stays selected when another commit is selected, and the
   last 30 diffs are cached per tab.
+
+### Credentials for fetch, pull, push and clone
+
+Status: decided in phase 0, implemented in phase 4.
+
+Goal: authentication works as in the terminal. Canopy never stores, caches or
+logs a credential.
+
+#### What works without Canopy's help
+
+- **Credential helpers** (`osxkeychain`, Git Credential Manager, `libsecret`,
+  `store`, `cache`, helpers per URL). Git calls them itself. Canopy does not
+  change `credential.*` and never runs `git credential` on its own.
+  Helpers with their own window (for example Git Credential Manager) show it as
+  usual.
+- **SSH agent.** `ssh` finds the agent through `SSH_AUTH_SOCK` or
+  `IdentityAgent` in `ssh_config`. Canopy passes its environment to Git
+  unchanged and never sets `GIT_SSH_COMMAND`, `GIT_SSH` or `-o` options. So
+  `core.sshCommand`, `ssh_config`, `ProxyJump` and agents like 1Password or
+  Secretive work.
+- After a prompt (below) succeeds, Git sends the credential to the configured
+  helper (`credential approve`). Saving is the helper's job, not Canopy's.
+
+#### Prompts: the askpass bridge
+
+Git and `ssh` ask for input through an askpass program when no terminal is
+available. Canopy provides one:
+
+1. For each network operation, the backend creates a one-time token (32 random
+   bytes) and listens on a local socket: a Unix domain socket in a folder with
+   mode `0700` on macOS and Linux, a named pipe with remote clients rejected
+   on Windows. No TCP port is opened.
+2. Git runs with these extra variables:
+   - `GIT_ASKPASS` = the Canopy executable, but only if neither `GIT_ASKPASS`
+     nor `core.askpass` is already set.
+   - `SSH_ASKPASS` = the Canopy executable and `SSH_ASKPASS_REQUIRE=force`,
+     but only if `SSH_ASKPASS` is not already set.
+   - `CANOPY_ASKPASS_ENDPOINT` and `CANOPY_ASKPASS_TOKEN`.
+3. The Canopy executable checks `CANOPY_ASKPASS_ENDPOINT` at the start of
+   `main()`, before Tauri starts. If it is set, it runs as askpass: it sends the
+   token and the prompt text to the socket, prints the answer to stdout and
+   exits. Exit code 1 means "cancelled". No second binary is needed in the
+   bundles.
+4. The backend checks the token and sends the prompt to the UI. The dialog
+   names the repository, the operation (for example "Push to origin") and
+   shows Git's prompt text verbatim.
+5. The dialog kind comes from the prompt text:
+   - `Password`, `passphrase`, `PIN`, `token`: hidden input.
+   - `Username`: plain input.
+   - `(yes/no` (an unknown SSH host key): a confirmation that shows the full
+     text with the fingerprint. The default button is **Cancel**. Canopy never
+     accepts a host key on its own and never sets `StrictHostKeyChecking`.
+   - Anything else: plain input with the full text.
+6. The answer goes back once and is not kept. It never appears in the command
+   log, the journal or the app log. The command log shows only "Git asked:
+   \<prompt\>".
+
+A prompt that gets no answer in 5 minutes is cancelled. Cancelling the
+operation also closes its open prompt.
+
+#### Prompts the UI cannot answer
+
+Some programs ignore askpass and read the terminal, for example
+`pinentry-curses` for GPG, or a custom credential helper. Canopy never gives
+Git a terminal: `stdin` is closed and `GIT_TERMINAL_PROMPT=0` stays set.
+
+- In a packaged app there is no controlling terminal, so such a program fails
+  at once. Canopy shows Git's stderr verbatim, plus a hint when it recognizes
+  the error (for example "terminal prompts disabled", "Permission denied
+  (publickey)", "Host key verification failed", "gpg failed to sign").
+  The hint links to the effective-config view.
+- When `pnpm tauri dev` runs in a terminal, such a program can wait on that
+  terminal. For this case, and for any other hang: when a network operation
+  reports no progress for 60 seconds and no prompt is open, Canopy shows
+  "Git is waiting for input that Canopy cannot show" with **Cancel** and
+  **Keep waiting**.
+- Cancel stops the whole process tree (Git, `ssh`, helpers): a process group
+  on macOS and Linux, a job object on Windows. A test checks that no process
+  is left.
+
+#### Environment of a GUI app
+
+On macOS, an app started from the Finder does not load the shell profile, so
+`PATH` and `SSH_AUTH_SOCK` from `.zshrc` are not there. Canopy does not run the
+login shell to read them (slow and fragile). Instead, the effective-config
+view shows the Git executable, its version and whether `SSH_AUTH_SOCK` is set.
+A setting for the Git executable path follows if users need it.
+
+#### Flatpak
+
+In the sandbox, Git cannot see the host's credential helpers or `ssh` setup by
+default. Two options; the choice is made in phase 6:
+
+- Bundle Git and allow `--socket=ssh-auth`,
+  `--talk-name=org.freedesktop.secrets` and the home folder. Agent and
+  `libsecret` work; helpers installed only on the host do not.
+- Run the host's Git with `flatpak-spawn --host`. The user's setup works fully,
+  but the app needs `--talk-name=org.freedesktop.Flatpak`, which removes the
+  sandbox.
+
+#### Tests
+
+A test credential helper and a test askpass script in the fixture check that a
+helper answer is used without a prompt, that a prompt reaches the bridge, and
+that a wrong token is rejected. Tests use `file://` remotes or a local HTTP
+server on `127.0.0.1`. No test reaches the internet.
 
 ### Reads
 
