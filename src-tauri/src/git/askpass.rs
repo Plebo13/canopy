@@ -162,7 +162,7 @@ impl Askpass {
         Ok(AskpassSession {
             env,
             task,
-            _endpoint: EndpointGuard(endpoint),
+            _endpoint: EndpointGuard::new(&endpoint),
         })
     }
 }
@@ -276,14 +276,24 @@ fn random_hex(bytes: usize) -> std::io::Result<String> {
 
 // ---- Endpoints ----
 
-/// Removes the socket folder when the session ends.
+/// Removes the socket folder when the session ends. A named pipe on Windows
+/// goes away by itself, so there is no folder.
 #[derive(Debug)]
-struct EndpointGuard(String);
+struct EndpointGuard(Option<PathBuf>);
+
+impl EndpointGuard {
+    fn new(endpoint: &str) -> Self {
+        if cfg!(unix) {
+            Self(Path::new(endpoint).parent().map(Path::to_owned))
+        } else {
+            Self(None)
+        }
+    }
+}
 
 impl Drop for EndpointGuard {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        if let Some(dir) = Path::new(&self.0).parent() {
+        if let Some(dir) = &self.0 {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
