@@ -255,17 +255,28 @@ Limits (later work):
 
 ## Phase 5: Blame, file history and conflicts
 
-- [ ] File history (`git log --follow -- <path>`), streamed like the commit history.
-- [ ] Blame (`git blame --porcelain`), streamed, with a jump to the commit.
-- [ ] Conflict editor: list of conflicted files, 3-way view (base, ours,
+- [x] File history (`git log --follow -- <path>`), streamed like the commit history.
+- [x] Blame (`git blame --porcelain`), with a jump to the commit. Not paged:
+      Git prints porcelain output only after the whole blame (see
+      `architecture.md`); Canopy reads at most 100,000 lines.
+- [x] Conflict editor: list of conflicted files, 3-way view (base, ours,
       theirs) from the index stages, per conflict choose ours, theirs or both,
       manual edit, mark resolved (`git add`).
-- [ ] Continue and abort for merge, cherry-pick and revert. The editor does not
+- [x] Continue and abort for merge, cherry-pick and revert. The editor does not
       depend on the operation, so rebase can use it later.
-- [ ] Binary and delete/modify conflicts: choose a side, no text merge.
+- [x] Binary and delete/modify conflicts: choose a side, no text merge.
 
 Acceptance: integration tests with conflicts from merge, cherry-pick and
 revert, including a delete/modify conflict and a file with CRLF line endings.
+
+Limits (later work):
+
+- The conflict editor uses Git's default marker size (7). A file with a
+  `conflict-marker-size` attribute can be resolved by hand or with a side.
+- Blame cannot go to the parent of a commit ("blame before this change").
+- File history shows the history of `HEAD`, not of other branches.
+- The editor shows the whole file; very long files make the result view
+  slow. Files over 5 MB offer only a side.
 
 ## Phase 6: Polish, bugs and release
 

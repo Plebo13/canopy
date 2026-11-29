@@ -1,10 +1,41 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
+  import { repoPath } from '../api/worktree'
   import type { Changes } from '../stores/changes.svelte'
+  import { Resolution } from '../stores/resolution.svelte'
   import CommitEditor from './CommitEditor.svelte'
+  import ConflictEditor from './ConflictEditor.svelte'
   import FileStatusList from './FileStatusList.svelte'
   import StagingDiff from './StagingDiff.svelte'
 
-  let { changes }: { changes: Changes } = $props()
+  let {
+    changes,
+    onhistory,
+    onblame,
+  }: {
+    changes: Changes
+    onhistory?: (path: string) => void
+    onblame?: (path: string) => void
+  } = $props()
+
+  // A conflicted file opens the conflict editor instead of the diff. It is
+  // keyed by the row, so a status refresh does not throw away unsaved work.
+  const conflictKey = $derived(changes.focused?.conflicted ? changes.focused.key : null)
+  let resolution = $state.raw<Resolution | null>(null)
+  $effect(() => {
+    const key = conflictKey
+    untrack(() => {
+      const item = changes.focused
+      if (!key || !item) {
+        resolution = null
+        return
+      }
+      const next = new Resolution(changes.repo, repoPath(item.entry))
+      next.onChanged = () => void changes.refresh()
+      resolution = next
+      void next.load()
+    })
+  })
 </script>
 
 <div class="changes">
@@ -28,7 +59,13 @@
     </div>
     <CommitEditor {changes} />
   </div>
-  <div class="diff"><StagingDiff {changes} /></div>
+  <div class="diff">
+    {#if resolution}
+      <ConflictEditor {resolution} />
+    {:else}
+      <StagingDiff {changes} {onhistory} {onblame} />
+    {/if}
+  </div>
 </div>
 
 <style>

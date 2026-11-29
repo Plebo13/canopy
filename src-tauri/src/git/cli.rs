@@ -205,7 +205,7 @@ impl GitCli {
                 stderr: output.stderr,
             })
         } else {
-            Err(failed(&args, output.status, &output.stderr))
+            Err(failed(&args, output.status, &output.stderr, &output.stdout))
         }
     }
 
@@ -284,7 +284,7 @@ impl GitCli {
         if status.success() {
             Ok(GitOutput { stdout, stderr })
         } else {
-            Err(failed(&args, status, &stderr))
+            Err(failed(&args, status, &stderr, &stdout))
         }
     }
 
@@ -419,7 +419,7 @@ impl GitProcess {
         if status.success() {
             Ok(())
         } else {
-            Err(failed(&self.args, status, &stderr))
+            Err(failed(&self.args, status, &stderr, &[]))
         }
     }
 }
@@ -447,12 +447,20 @@ fn subcommand(args: &[OsString]) -> String {
     String::new()
 }
 
-fn failed(args: &[OsString], status: ExitStatus, stderr: &[u8]) -> GitError {
+/// Builds the error for a failed command. Some commands print why they
+/// failed on stdout (for example "nothing to commit"), so stdout is used
+/// when stderr is empty. Git's output is never swallowed.
+fn failed(args: &[OsString], status: ExitStatus, stderr: &[u8], stdout: &[u8]) -> GitError {
+    let mut message = String::from_utf8_lossy(stderr).trim().to_owned();
+    if message.is_empty() {
+        let end = stdout.len().min(super::MAX_RECORDED_STDERR);
+        message = String::from_utf8_lossy(&stdout[..end]).trim().to_owned();
+    }
     GitError::Failed {
         command: subcommand(args),
         status: status.to_string(),
         code: status.code(),
-        stderr: String::from_utf8_lossy(stderr).trim().to_owned(),
+        stderr: message,
     }
 }
 

@@ -5,7 +5,17 @@
   import { hunkHeader } from '../diff'
   import type { Changes } from '../stores/changes.svelte'
 
-  let { changes }: { changes: Changes } = $props()
+  let {
+    changes,
+    onhistory,
+    onblame,
+  }: {
+    changes: Changes
+    /** Opens the history of the file. */
+    onhistory?: (path: string) => void
+    /** Opens the blame of the file in the working tree. */
+    onblame?: (path: string) => void
+  } = $props()
 
   const item = $derived(changes.focused)
   const diff = $derived(changes.diff)
@@ -74,6 +84,12 @@
           .path}
       </span>
       <span class="side">{staged ? 'Staged' : item.untracked ? 'New file' : 'Unstaged'}</span>
+      {#if onhistory && !item.untracked}
+        <button onclick={() => onhistory(item.entry.path)}>History</button>
+      {/if}
+      {#if onblame && !item.untracked && item.state !== 'deleted'}
+        <button onclick={() => onblame(item.entry.path)}>Blame</button>
+      {/if}
       {#if selectedCount > 0}
         <span class="selection">
           {selectedCount} selected

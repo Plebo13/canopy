@@ -8,7 +8,17 @@
     file,
     diff,
     error,
-  }: { file: FileChange | null; diff: FileDiff | null; error: string | null } = $props()
+    onhistory,
+    onblame,
+  }: {
+    file: FileChange | null
+    diff: FileDiff | null
+    error: string | null
+    /** Opens the history of the file, if set. */
+    onhistory?: (path: string) => void
+    /** Opens the blame of the file, if set. */
+    onblame?: (path: string) => void
+  } = $props()
 
   const sign = (line: DiffLine) =>
     line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' '
@@ -22,6 +32,12 @@
       <span class="path" title={file.path}>
         {#if file.oldPath}<span class="muted">{file.oldPath} → </span>{/if}{file.path}
       </span>
+      {#if onhistory}
+        <button class="file-action" onclick={() => onhistory(file.path)}>History</button>
+      {/if}
+      {#if onblame && file.kind !== 'deleted'}
+        <button class="file-action" onclick={() => onblame(file.path)}>Blame</button>
+      {/if}
       <div class="mode" role="group" aria-label="Diff layout">
         <button
           aria-pressed={settings.diffMode === 'inline'}
@@ -98,6 +114,17 @@
 </section>
 
 <style>
+  .file-action {
+    padding: 1px var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: inherit;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
   .diff-view {
     height: 100%;
     display: flex;
