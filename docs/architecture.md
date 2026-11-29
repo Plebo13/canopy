@@ -39,6 +39,26 @@ starts `git`:
   future is dropped, so callers can cancel any operation.
 - A failure returns `GitError::Failed` with Git's stderr verbatim.
 
+### Command layer and mutation journal
+
+- Every change to a repository runs through `Ops::mutate`
+  (`src-tauri/src/git/ops/`). New operations are functions in that module.
+- Mutations of one repository run one after the other (one lock per
+  repository). Reads never wait for this lock.
+- Before and after the change, `mutate` reads `HEAD` (branch and commit) and
+  all refs under `refs/heads`, `refs/remotes`, `refs/tags` and `refs/stash`.
+  The journal entry stores `HEAD` before and after and only the refs that
+  changed, so it stays small in repositories with many tags.
+- The entry is also written when the operation fails or is cancelled, because
+  a part of the change may have happened.
+- Each operation takes a `CancelToken`. A cancel drops the running future,
+  which kills its Git process.
+- The journal is a JSON Lines file per repository in the app data folder
+  (`journal/<hash>.jsonl`, `src-tauri/src/journal.rs`). It keeps the last
+  1000 entries. It never writes into the repository.
+- The journal is the base for an operation-log undo later. There is no UI
+  for it yet.
+
 ### Command log
 
 - `GitCli` reports every process to a `CommandObserver`

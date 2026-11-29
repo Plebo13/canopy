@@ -3,6 +3,7 @@
 pub mod command_log;
 pub mod commands;
 pub mod git;
+pub mod journal;
 pub mod paths;
 pub mod repos;
 pub mod state;
@@ -12,6 +13,8 @@ use std::sync::Arc;
 use tauri::Manager;
 
 use command_log::EventObserver;
+use git::ops::Ops;
+use journal::FileJournal;
 
 use git::GitCli;
 use repos::RepoList;
@@ -19,6 +22,9 @@ use state::AppState;
 
 /// File name of the saved repository list, in the app data folder.
 const REPO_LIST_FILE: &str = "repositories.json";
+
+/// Folder of the mutation journal, in the app data folder.
+const JOURNAL_DIR: &str = "journal";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -36,7 +42,11 @@ pub fn run() {
             let repos = RepoList::load(file)?;
             let git =
                 GitCli::default().with_observer(Arc::new(EventObserver::new(app.handle().clone())));
-            app.manage(AppState::new(git, repos));
+            let journal = Arc::new(FileJournal::new(
+                app.path().app_data_dir()?.join(JOURNAL_DIR),
+            ));
+            let ops = Ops::new(git.clone(), journal);
+            app.manage(AppState::new(git, ops, repos));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

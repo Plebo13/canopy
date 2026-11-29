@@ -66,6 +66,19 @@ impl GitCli {
         self
     }
 
+    pub(in crate::git) fn observer(&self) -> Option<Arc<dyn CommandObserver>> {
+        self.observer.clone()
+    }
+
+    /// A copy for the command layer: its commands are marked as mutations
+    /// and reported to `observer`.
+    pub(in crate::git) fn for_mutation(&self, observer: Arc<dyn CommandObserver>) -> Self {
+        let mut git = self.clone();
+        git.observer = Some(observer);
+        git.mutation = true;
+        git
+    }
+
     /// Starts recording one command, if there is an observer.
     fn recorder(&self, cwd: Option<&Path>, args: &[OsString]) -> Option<Recorder> {
         self.observer

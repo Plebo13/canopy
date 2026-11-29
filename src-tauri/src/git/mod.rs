@@ -6,16 +6,19 @@
 //!
 //! This module must stay free of UI and Tauri concerns.
 
+mod cancel;
 mod cli;
 mod diff;
 mod error;
 mod log;
 mod observe;
+pub mod ops;
 mod repo;
 mod scan;
 mod status;
 mod version;
 
+pub use cancel::CancelToken;
 pub use cli::{GitCli, GitOutput, GitProcess};
 pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
 pub use error::GitError;
