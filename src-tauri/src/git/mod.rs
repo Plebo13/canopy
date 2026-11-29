@@ -20,6 +20,7 @@ pub(crate) mod path;
 mod refs;
 mod repo;
 mod scan;
+mod stash;
 mod status;
 mod tree;
 mod version;
@@ -39,6 +40,7 @@ pub use path::RepoPath;
 pub use refs::{LocalBranch, Refs, Remote, RemoteBranch, Tag, Upstream};
 pub use repo::Head;
 pub use scan::find_repositories;
+pub use stash::{StashEntry, Worktree};
 pub use status::{
     BranchStatus, ConflictKind, EntryKind, EntryState, MAX_STATUS_ENTRIES, Status, StatusEntry,
     StatusParser,

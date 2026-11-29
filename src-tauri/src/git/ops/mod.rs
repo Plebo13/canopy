@@ -26,11 +26,14 @@ use super::{CancelToken, CommandObserver, CommandRecord, GitCli, GitError};
 mod branches;
 mod history;
 mod remote;
+mod stash;
 mod worktree;
+mod worktrees;
 
 pub use history::{ApplyOutcome, ResetMode};
 pub use remote::{FetchTarget, Progress, PushMode};
 pub use worktree::PatchAction;
+pub use worktrees::WorktreeBranch;
 
 /// Stores journal entries. Implementations must not fail the operation:
 /// errors are only logged, because the change already happened.
