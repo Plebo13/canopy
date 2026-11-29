@@ -1,5 +1,6 @@
 import type { Refs } from '../api/branches'
 import { errorCode, errorMessage } from '../api/git'
+import { continueSequence } from '../api/files'
 import * as ops from '../api/operations'
 import type { ApplyOutcome, ResetMode, Sequence, StashEntry, Worktree } from '../api/operations'
 import * as remote from '../api/remote'
@@ -177,6 +178,14 @@ export class RepoActions {
     if (!ok) return
     await this.run(`Aborting the ${name}`, 'Abort failed', () =>
       ops.abortSequence(this.repo, sequence),
+    )
+  }
+
+  /** Ends a merge, cherry-pick or revert with Git's prepared message. */
+  async continueSequence(sequence: Sequence): Promise<void> {
+    const name = SEQUENCE_NAMES[sequence]
+    await this.run(`Continuing the ${name}`, `Could not continue the ${name}`, (opId) =>
+      continueSequence(this.repo, sequence, opId),
     )
   }
 

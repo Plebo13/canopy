@@ -50,6 +50,7 @@
   const refs = $derived(branches.refs)
   const busy = $derived(actions.busy || branches.busyLabel !== null)
   const sequence = $derived(changes.head?.sequence ?? null)
+  const conflicted = $derived(changes.lists.unstaged.filter((i) => i.conflicted).length)
   const currentBranch = $derived(refs?.head?.kind === 'branch' ? refs.head.name : null)
   const sequenceNames = { merge: 'merge', cherryPick: 'cherry-pick', revert: 'revert' } as const
 
@@ -309,10 +310,24 @@
     {#if sequence}
       <div class="sequence" role="status">
         <span>
-          The {sequenceNames[sequence]} stopped on conflicts. Resolve the files in Changes, stage them
-          and commit. Or abort the {sequenceNames[sequence]}.
+          {#if conflicted > 0}
+            The {sequenceNames[sequence]} stopped on conflicts in {conflicted === 1
+              ? '1 file'
+              : `${conflicted} files`}. Resolve them in Changes, or abort the {sequenceNames[
+              sequence
+            ]}.
+          {:else}
+            All conflicts are resolved. Continue commits with Git's message. To change the message,
+            commit from Changes.
+          {/if}
         </span>
-        <button class="reload" onclick={() => show('changes')}>Show changes</button>
+        {#if conflicted > 0}
+          <button class="reload" onclick={() => show('changes')}>Show conflicts</button>
+        {:else}
+          <button class="reload" disabled={busy} onclick={() => actions.continueSequence(sequence)}>
+            Continue {sequenceNames[sequence]}
+          </button>
+        {/if}
         <button class="reload" disabled={busy} onclick={() => actions.abort(sequence)}>
           Abort {sequenceNames[sequence]}
         </button>
