@@ -66,13 +66,13 @@ Status markers:
 
 ### 1.1 Command observer and command log
 
-- [ ] `GitCli` reports every process to an observer: start time, repository,
+- [x] `GitCli` reports every process to an observer: start time, repository,
       arguments, duration, exit code, stderr (first 64 KiB).
-- [ ] Arguments are masked before they leave the Git layer:
+- [x] Arguments are masked before they leave the Git layer:
       `https://user:secret@host` becomes `https://user:***@host`.
-- [ ] The backend sends each entry as a Tauri event. The frontend keeps the
+- [x] The backend sends each entry as a Tauri event. The frontend keeps the
       last 1000 entries in memory. Nothing is written to disk.
-- [ ] Command log pane: toggle with Cmd/Ctrl+Shift+L, filter "changes only",
+- [x] Command log pane: toggle with Cmd/Ctrl+Shift+L, filter "changes only",
       copy one entry as a command line.
 
 Acceptance: a test runs a failing command and checks that the observer gets
@@ -80,17 +80,17 @@ the arguments, exit code and stderr. A test checks the URL masking.
 
 ### 1.2 Command layer and mutation journal
 
-- [ ] Module `src-tauri/src/git/ops/`. Every mutation is a function there. It
+- [x] Module `src-tauri/src/git/ops/`. Every mutation is a function there. It
       takes a cancel token and returns a typed result.
-- [ ] Before the mutation, the layer records `HEAD` (symbolic name and object
+- [x] Before the mutation, the layer records `HEAD` (symbolic name and object
       ID) and all refs under `refs/heads`, `refs/remotes`, `refs/tags` and
       `refs/stash` (one `git for-each-ref` call). After the mutation it records
       the same again.
-- [ ] One journal entry per mutation: ID, time, repository, operation name,
+- [x] One journal entry per mutation: ID, time, repository, operation name,
       arguments, refs before, refs after, result (ok, failed, cancelled).
-- [ ] The journal is a JSON Lines file per repository in the app data folder,
+- [x] The journal is a JSON Lines file per repository in the app data folder,
       not in the repository. It keeps the last 1000 entries.
-- [ ] Mutations on the same repository run one after the other (one lock per
+- [x] Mutations on the same repository run one after the other (one lock per
       repository). Reads do not wait for the lock.
 
 Acceptance: tests check that a mutation writes one entry with correct
@@ -99,27 +99,27 @@ cancelled mutation is recorded as cancelled.
 
 ### 1.3 Git version check
 
-- [ ] Parse `git version X.Y.Z` (also `X.Y.Z.windows.N` and `(Apple Git-N)`).
-- [ ] Minimum version 2.34 (see the decisions). An older Git shows a
+- [x] Parse `git version X.Y.Z` (also `X.Y.Z.windows.N` and `(Apple Git-N)`).
+- [x] Minimum version 2.34 (see the decisions). An older Git shows a
       blocking message with the found version, the found path and the minimum.
-- [ ] Git not found shows a message with install links per OS.
+- [x] Git not found shows a message with install links per OS.
 
 Acceptance: unit tests for the version parser with real version strings from
 all three OSes.
 
 ### 1.4 Effective-config view
 
-- [ ] Read with `git config --show-origin --show-scope -z --get-all <key>` for
+- [x] Read with `git config --show-origin --show-scope -z --get-all <key>` for
       an allow list of keys: `user.name`, `user.email`, `user.signingkey`,
       `commit.gpgsign`, `tag.gpgsign`, `gpg.format`, `gpg.program`,
       `gpg.ssh.program`, `core.sshCommand`, `core.hooksPath`, `credential.helper`,
       `credential.*.helper`, `pull.rebase`, `push.default`, `init.defaultBranch`.
-- [ ] Show the environment values that override config: `GIT_SSH_COMMAND`,
+- [x] Show the environment values that override config: `GIT_SSH_COMMAND`,
       `GIT_SSH`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `SSH_AUTH_SOCK` (set or not).
-- [ ] Show each value with its scope and source file, including files pulled in
+- [x] Show each value with its scope and source file, including files pulled in
       by `includeIf`. Multi-value keys show all values in order.
-- [ ] Show the hooks that exist and are executable in the effective hooks folder.
-- [ ] Only allow-listed keys are read. Other config values can contain tokens
+- [x] Show the hooks that exist and are executable in the effective hooks folder.
+- [x] Only allow-listed keys are read. Other config values can contain tokens
       (for example `http.extraHeader`).
 
 Acceptance: integration test with a fixture that uses `includeIf` and
@@ -128,25 +128,25 @@ Acceptance: integration test with a fixture that uses `includeIf` and
 
 ### 1.5 Status parsing
 
-- [ ] Run `git status --porcelain=v2 -z --branch --untracked-files=all`.
+- [x] Run `git status --porcelain=v2 -z --branch --untracked-files=all`.
       Parse headers (`branch.oid`, `branch.head`,
       `branch.upstream`, `branch.ab`) and entries `1`, `2`, `u` and `?`.
-- [ ] Paths with spaces, newlines, non-UTF-8 bytes and Windows separators
+- [x] Paths with spaces, newlines, non-UTF-8 bytes and Windows separators
       survive a round trip.
-- [ ] At most 50,000 entries. The result says when it was cut.
+- [x] At most 50,000 entries. The result says when it was cut.
 
 Acceptance: parser unit tests with captured output, and integration tests for
 modified, added, deleted, renamed, unmerged, untracked and detached-HEAD states.
 
 ### 1.6 Test fixture generator
 
-- [ ] `test_support::Fixture` builds an isolated environment (see "Rules for
+- [x] `test_support::Fixture` builds an isolated environment (see "Rules for
       every phase") and a repository in it.
-- [ ] Builder options: commits with files, branches, a remote (bare repository
+- [x] Builder options: commits with files, branches, a remote (bare repository
       in the temp folder), `includeIf "gitdir:..."` with a different identity,
       custom `core.hooksPath` with hooks that pass or fail, conflicts.
-- [ ] Hooks are `#!/bin/sh` scripts, so they run on Windows with Git for Windows.
-- [ ] Paths are canonical before they go into `includeIf`. On macOS the temp
+- [x] Hooks are `#!/bin/sh` scripts, so they run on Windows with Git for Windows.
+- [x] Paths are canonical before they go into `includeIf`. On macOS the temp
       folder is behind the `/var` to `/private/var` link.
 
 Acceptance: the fixture tests pass on all three OSes in CI.
