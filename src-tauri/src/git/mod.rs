@@ -7,12 +7,14 @@
 //! This module must stay free of UI and Tauri concerns.
 
 mod cli;
+mod diff;
 mod error;
 mod log;
 mod repo;
 mod scan;
 
 pub use cli::{GitCli, GitOutput, GitProcess};
+pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
 pub use error::GitError;
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogStream, RefKind, RefLabel,

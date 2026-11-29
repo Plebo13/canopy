@@ -243,7 +243,7 @@ impl GitCli {
 
 /// Accepts only a full or abbreviated hexadecimal object ID. This keeps
 /// values from the UI from being read as Git options or revision syntax.
-fn validate_object_id(id: &str) -> Result<(), GitError> {
+pub(super) fn validate_object_id(id: &str) -> Result<(), GitError> {
     if (4..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
     } else {

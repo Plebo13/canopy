@@ -74,10 +74,16 @@
       <ul class="files">
         {#each details.files as file (file.path + (file.oldPath ?? ''))}
           <li>
-            <span class="kind {file.kind}" title={file.kind}>{changeLetter(file.kind)}</span>
-            <span class="path selectable">
-              {#if file.oldPath}<span class="muted">{file.oldPath} → </span>{/if}{file.path}
-            </span>
+            <button
+              class="file"
+              aria-current={history.selectedPath === file.path ? 'true' : undefined}
+              onclick={() => history.selectFile(file)}
+            >
+              <span class="kind {file.kind}" title={file.kind}>{changeLetter(file.kind)}</span>
+              <span class="path">
+                {#if file.oldPath}<span class="muted">{file.oldPath} → </span>{/if}{file.path}
+              </span>
+            </button>
           </li>
         {/each}
       </ul>
@@ -168,10 +174,26 @@
     font-size: var(--font-size-sm);
   }
 
-  .files li {
+  .file {
     display: flex;
     gap: var(--space-2);
-    padding: 1px 0;
+    width: 100%;
+    padding: 1px var(--space-1);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .file:hover {
+    background: var(--color-surface);
+  }
+
+  .file[aria-current='true'] {
+    background: var(--color-selection);
   }
 
   .kind {

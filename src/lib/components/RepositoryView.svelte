@@ -6,6 +6,7 @@
   import { repos } from '../stores/repos.svelte'
   import CommitDetailsPane from './CommitDetailsPane.svelte'
   import CommitList from './CommitList.svelte'
+  import DiffView from './DiffView.svelte'
 
   let { entry, visible }: { entry: RepoEntry; visible: boolean } = $props()
 
@@ -59,7 +60,12 @@
     {/if}
     <div class="split">
       <div class="list"><CommitList {history} label="History of {entry.name}" /></div>
-      <div class="pane"><CommitDetailsPane {history} /></div>
+      <div class="pane">
+        <div class="details"><CommitDetailsPane {history} /></div>
+        <div class="diff">
+          <DiffView file={history.selectedFile} diff={history.diff} error={history.diffError} />
+        </div>
+      </div>
     </div>
   {/if}
 </section>
@@ -114,7 +120,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-rows: 3fr 2fr;
+    grid-template-rows: 2fr 3fr;
   }
 
   .list {
@@ -123,7 +129,19 @@
 
   .pane {
     min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(260px, 2fr) 5fr;
     border-top: 1px solid var(--color-border);
+  }
+
+  .details,
+  .diff {
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .diff {
+    border-left: 1px solid var(--color-border);
   }
 
   .warning {

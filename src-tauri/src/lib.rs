@@ -46,6 +46,7 @@ pub fn run() {
             commands::history::log_close,
             commands::history::head_commit,
             commands::history::commit_details,
+            commands::history::commit_file_diff,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");
