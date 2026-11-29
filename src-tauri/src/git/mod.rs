@@ -44,7 +44,7 @@ pub use status::{
     StatusParser,
 };
 pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
-pub use worktree::{DiffSide, HeadInfo, untracked_file_diff};
+pub use worktree::{DiffSide, HeadInfo, ResetPreview, Sequence, untracked_file_diff};
 
 #[cfg(test)]
 pub(crate) mod test_support;

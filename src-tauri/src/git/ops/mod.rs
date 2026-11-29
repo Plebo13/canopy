@@ -24,9 +24,11 @@ use super::askpass::Askpass;
 use super::{CancelToken, CommandObserver, CommandRecord, GitCli, GitError};
 
 mod branches;
+mod history;
 mod remote;
 mod worktree;
 
+pub use history::{ApplyOutcome, ResetMode};
 pub use remote::{FetchTarget, Progress, PushMode};
 pub use worktree::PatchAction;
 
