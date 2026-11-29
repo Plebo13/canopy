@@ -2,8 +2,10 @@
   import { onDestroy } from 'svelte'
   import type { RepoEntry } from '../api/repos'
   import { headLabel, shortenPath } from '../repos'
+  import { Changes } from '../stores/changes.svelte'
   import { History } from '../stores/history.svelte'
   import { repos } from '../stores/repos.svelte'
+  import ChangesView from './ChangesView.svelte'
   import CommitDetailsPane from './CommitDetailsPane.svelte'
   import CommitList from './CommitList.svelte'
   import DiffView from './DiffView.svelte'
@@ -15,7 +17,14 @@
   // never changes for this instance.
   // svelte-ignore state_referenced_locally
   const history = new History(entry.path)
+  // svelte-ignore state_referenced_locally
+  const changes = new Changes(entry.path)
+  changes.onHeadChanged = () => void history.checkForChanges()
   let loaded = false
+  let changesLoaded = false
+  let mode = $state<'history' | 'changes'>('history')
+  const changeCount = $derived(changes.lists.unstaged.length + changes.lists.staged.length)
+  const isMac = navigator.userAgent.includes('Mac')
   let setup: GitSetupDialog | undefined = $state()
 
   // Load when the tab is first shown; afterwards reload only if HEAD moved.
@@ -29,14 +38,42 @@
     }
   })
 
+  // The change count in the switch needs the status, also in history mode.
+  $effect(() => {
+    if (!visible || entry.status.kind !== 'ok') return
+    if (!changesLoaded) {
+      changesLoaded = true
+      void changes.refresh()
+    }
+  })
+
   onDestroy(() => history.dispose())
 
   function onWindowFocus() {
-    if (visible && loaded) void history.checkForChanges()
+    if (!visible) return
+    if (loaded) void history.checkForChanges()
+    if (changesLoaded) void changes.refresh()
+  }
+
+  function show(next: 'history' | 'changes') {
+    mode = next
+    if (next === 'changes') void changes.refresh()
+    else void history.checkForChanges()
+  }
+
+  /** Cmd/Ctrl+1 shows the history, Cmd/Ctrl+2 the changes. */
+  function onKeydown(event: KeyboardEvent) {
+    if (!visible || entry.status.kind !== 'ok') return
+    const mod = isMac ? event.metaKey : event.ctrlKey
+    if (!mod || event.shiftKey || event.altKey) return
+    if (event.key === '1' || event.key === '2') {
+      event.preventDefault()
+      show(event.key === '1' ? 'history' : 'changes')
+    }
   }
 </script>
 
-<svelte:window onfocus={onWindowFocus} />
+<svelte:window onfocus={onWindowFocus} onkeydown={onKeydown} />
 
 <section class="repo" aria-labelledby="repo-title-{entry.name}">
   <header>
@@ -44,9 +81,31 @@
     {#if entry.status.kind === 'ok'}
       <code class="branch" title="Current branch">{headLabel(entry.status.head)}</code>
     {/if}
+    {#if entry.status.kind === 'ok'}
+      <div class="modes" role="group" aria-label="View">
+        <button
+          aria-pressed={mode === 'history'}
+          title="History ({isMac ? '⌘1' : 'Ctrl+1'})"
+          onclick={() => show('history')}
+        >
+          History
+        </button>
+        <button
+          aria-pressed={mode === 'changes'}
+          title="Changes ({isMac ? '⌘2' : 'Ctrl+2'})"
+          onclick={() => show('changes')}
+        >
+          Changes{#if changeCount > 0}<span class="badge">{changeCount}</span>{/if}
+        </button>
+      </div>
+    {/if}
     <span class="path" title={entry.path}>{shortenPath(entry.path, repos.home)}</span>
     {#if entry.status.kind === 'ok'}
-      <button class="reload" onclick={() => history.reload()} disabled={history.loading}>
+      <button
+        class="reload"
+        onclick={() => (mode === 'history' ? history.reload() : changes.refresh())}
+        disabled={mode === 'history' ? history.loading : changes.loading}
+      >
         Reload
       </button>
       <button class="reload" onclick={() => setup?.show()}>Git setup</button>
@@ -61,6 +120,8 @@
     <p class="warning">The folder no longer exists. It may have been moved or deleted.</p>
   {:else if entry.status.kind === 'error'}
     <p class="warning">{entry.status.message}</p>
+  {:else if mode === 'changes'}
+    <div class="changes-mode"><ChangesView {changes} /></div>
   {:else}
     {#if history.error}
       <p class="warning" role="alert">{history.error}</p>
@@ -121,6 +182,44 @@
     border: 1px solid var(--color-border);
     border-radius: 6px;
     cursor: pointer;
+  }
+
+  .modes {
+    display: flex;
+    align-self: center;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .modes button {
+    padding: 1px var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: var(--color-bg);
+    border: 0;
+    cursor: pointer;
+  }
+
+  .modes button[aria-pressed='true'] {
+    color: var(--color-text);
+    background: var(--color-selection);
+  }
+
+  .badge {
+    margin-left: var(--space-1);
+    padding: 0 5px;
+    font-size: 11px;
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+  }
+
+  .changes-mode {
+    flex: 1;
+    min-height: 0;
   }
 
   .split {
