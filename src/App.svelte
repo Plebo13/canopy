@@ -5,6 +5,7 @@
   import CommandLogPane from './lib/components/CommandLogPane.svelte'
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import GitProblem from './lib/components/GitProblem.svelte'
+  import PromptDialog from './lib/components/PromptDialog.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
   import { commandLog } from './lib/stores/commandLog.svelte'
@@ -75,6 +76,7 @@
 </div>
 
 <ConfirmDialog />
+<PromptDialog />
 
 {#if gitBlocked}
   <GitProblem />

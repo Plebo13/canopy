@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte'
   import type { RepoEntry } from '../api/repos'
   import { headLabel, shortenPath } from '../repos'
+  import { Branches } from '../stores/branches.svelte'
   import { Changes } from '../stores/changes.svelte'
   import { History } from '../stores/history.svelte'
   import { repos } from '../stores/repos.svelte'
@@ -10,6 +11,7 @@
   import CommitList from './CommitList.svelte'
   import DiffView from './DiffView.svelte'
   import GitSetupDialog from './GitSetupDialog.svelte'
+  import Sidebar from './Sidebar.svelte'
 
   let { entry, visible }: { entry: RepoEntry; visible: boolean } = $props()
 
@@ -19,13 +21,25 @@
   const history = new History(entry.path)
   // svelte-ignore state_referenced_locally
   const changes = new Changes(entry.path)
-  changes.onHeadChanged = () => void history.checkForChanges()
+  // svelte-ignore state_referenced_locally
+  const branches = new Branches(entry.path)
+  changes.onHeadChanged = () => {
+    void history.checkForChanges()
+    void branches.refresh()
+  }
+  // A checkout or branch change can move HEAD, change files and the header.
+  branches.onChanged = () => {
+    void history.checkForChanges()
+    void changes.refresh()
+    void repos.refresh()
+  }
   let loaded = false
   let changesLoaded = false
   let mode = $state<'history' | 'changes'>('history')
   const changeCount = $derived(changes.lists.unstaged.length + changes.lists.staged.length)
   const isMac = navigator.userAgent.includes('Mac')
   let setup: GitSetupDialog | undefined = $state()
+  let sidebar: Sidebar | undefined = $state()
 
   // Load when the tab is first shown; afterwards reload only if HEAD moved.
   $effect(() => {
@@ -44,6 +58,7 @@
     if (!changesLoaded) {
       changesLoaded = true
       void changes.refresh()
+      void branches.refresh()
     }
   })
 
@@ -52,7 +67,15 @@
   function onWindowFocus() {
     if (!visible) return
     if (loaded) void history.checkForChanges()
-    if (changesLoaded) void changes.refresh()
+    if (changesLoaded) {
+      void changes.refresh()
+      void branches.refresh()
+    }
+  }
+
+  /** A row in the sidebar shows its commit in the history, if it is loaded. */
+  function showCommit(hash: string) {
+    if (mode === 'history') history.selectHash(hash)
   }
 
   function show(next: 'history' | 'changes') {
@@ -61,11 +84,21 @@
     else void history.checkForChanges()
   }
 
-  /** Cmd/Ctrl+1 shows the history, Cmd/Ctrl+2 the changes. */
+  /**
+   * Cmd/Ctrl+1 shows the history, Cmd/Ctrl+2 the changes, Cmd/Ctrl+Shift+F
+   * moves to the branch filter.
+   */
   function onKeydown(event: KeyboardEvent) {
     if (!visible || entry.status.kind !== 'ok') return
     const mod = isMac ? event.metaKey : event.ctrlKey
-    if (!mod || event.shiftKey || event.altKey) return
+    if (!mod || event.altKey) return
+    if (event.shiftKey) {
+      if (event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        sidebar?.focusFilter()
+      }
+      return
+    }
     if (event.key === '1' || event.key === '2') {
       event.preventDefault()
       show(event.key === '1' ? 'history' : 'changes')
@@ -103,7 +136,10 @@
     {#if entry.status.kind === 'ok'}
       <button
         class="reload"
-        onclick={() => (mode === 'history' ? history.reload() : changes.refresh())}
+        onclick={() => {
+          void branches.refresh()
+          void (mode === 'history' ? history.reload() : changes.refresh())
+        }}
         disabled={mode === 'history' ? history.loading : changes.loading}
       >
         Reload
@@ -120,19 +156,30 @@
     <p class="warning">The folder no longer exists. It may have been moved or deleted.</p>
   {:else if entry.status.kind === 'error'}
     <p class="warning">{entry.status.message}</p>
-  {:else if mode === 'changes'}
-    <div class="changes-mode"><ChangesView {changes} /></div>
   {:else}
-    {#if history.error}
-      <p class="warning" role="alert">{history.error}</p>
-    {/if}
-    <div class="split">
-      <div class="list"><CommitList {history} label="History of {entry.name}" /></div>
-      <div class="pane">
-        <div class="details"><CommitDetailsPane {history} /></div>
-        <div class="diff">
-          <DiffView file={history.selectedFile} diff={history.diff} error={history.diffError} />
-        </div>
+    <div class="body">
+      <div class="side"><Sidebar bind:this={sidebar} {branches} onshowcommit={showCommit} /></div>
+      <div class="main">
+        {#if mode === 'changes'}
+          <div class="changes-mode"><ChangesView {changes} /></div>
+        {:else}
+          {#if history.error}
+            <p class="warning" role="alert">{history.error}</p>
+          {/if}
+          <div class="split">
+            <div class="list"><CommitList {history} label="History of {entry.name}" /></div>
+            <div class="pane">
+              <div class="details"><CommitDetailsPane {history} /></div>
+              <div class="diff">
+                <DiffView
+                  file={history.selectedFile}
+                  diff={history.diff}
+                  error={history.diffError}
+                />
+              </div>
+            </div>
+          </div>
+        {/if}
       </div>
     </div>
   {/if}
@@ -215,6 +262,24 @@
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: 8px;
+  }
+
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(180px, 240px) 1fr;
+  }
+
+  .side,
+  .main {
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
   }
 
   .changes-mode {

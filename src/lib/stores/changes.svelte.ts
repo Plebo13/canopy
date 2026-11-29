@@ -28,8 +28,6 @@ export interface ShownError {
 
 type LinePos = { hunk: number; line: number }
 
-let nextOpId = 1
-
 /** The working tree of one repository: status, staging and the commit editor. One per tab. */
 export class Changes {
   status = $state.raw<Status | null>(null)
@@ -316,7 +314,7 @@ export class Changes {
   /** Commits. On failure the message stays, and Git's output is shown. */
   async commit(): Promise<void> {
     if (!this.canCommit) return
-    const opId = nextOpId++
+    const opId = api.newOpId()
     this.commitOpId = opId
     this.committing = true
     this.error = null

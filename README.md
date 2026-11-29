@@ -20,6 +20,11 @@ Canopy can do these things now:
 - Show the diff of a changed file, inline or side by side.
 - Stage and unstage files, hunks and single lines. Discard changes.
 - Commit and amend. Hooks and commit signing work as in the terminal.
+- Show local branches, remote branches and tags in the sidebar. Local
+  branches show how many commits they are ahead of or behind their upstream.
+- Check out, create, rename and delete branches. Check out a remote branch
+  as a new tracking branch. Check out a tag (detached `HEAD`).
+- Show the remotes of a repository with their fetch and push URLs.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Show the Git setup of a repository: identity, signing, SSH, credential

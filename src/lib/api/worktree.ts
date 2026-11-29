@@ -125,4 +125,9 @@ export const headInfo = (repo: string) => invoke<HeadInfo>('head_info', { repo }
 export const commit = (repo: string, message: string, amend: boolean, opId: number | null) =>
   invoke<string>('commit', { repo, message, amend, opId })
 
+let lastOpId = 0
+
+/** A new ID for an operation that `cancelOperation` can stop. Unique in the app. */
+export const newOpId = (): number => ++lastOpId
+
 export const cancelOperation = (opId: number) => invoke<void>('cancel_operation', { opId })

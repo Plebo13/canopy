@@ -38,6 +38,10 @@ export class History {
 
   readonly repo: string
   private streamId: number | null = null
+  /** The refs when the history was loaded (see `ref_fingerprint`). */
+  private fingerprint: string | null = null
+  /** `error` was set by `checkForChanges`, so the next good check clears it. */
+  private errorFromCheck = false
   /** Increases on every reload, so answers for an older load are ignored. */
   private generation = 0
   private detailsCache = new LruCache<string, CommitDetails>(DETAILS_CACHE_SIZE)
@@ -56,14 +60,19 @@ export class History {
     this.commits = []
     this.done = false
     this.error = null
+    this.errorFromCheck = false
     this.loading = true
     try {
+      // Read the refs first: a ref that moves while the log loads is seen
+      // by the next check.
+      const fingerprint = await api.refFingerprint(this.repo)
       const id = await api.logOpen(this.repo)
       if (generation !== this.generation) {
         void api.logClose(id)
         return
       }
       this.streamId = id
+      this.fingerprint = fingerprint
     } catch (err) {
       if (generation === this.generation) {
         this.error = errorMessage(err)
@@ -98,14 +107,22 @@ export class History {
     }
   }
 
-  /** Reloads if HEAD moved since the history was loaded (commit, checkout, pull). */
+  /**
+   * Reloads if HEAD or any branch, remote branch or tag moved since the
+   * history was loaded (commit, checkout, fetch, branch create or delete).
+   */
   async checkForChanges(): Promise<void> {
     if (this.loading) return
     try {
-      const head = await api.headCommit(this.repo)
-      if (head !== (this.commits[0]?.hash ?? null)) await this.reload()
+      const fingerprint = await api.refFingerprint(this.repo)
+      if (this.errorFromCheck) {
+        this.error = null
+        this.errorFromCheck = false
+      }
+      if (fingerprint !== this.fingerprint) await this.reload()
     } catch (err) {
       this.error = errorMessage(err)
+      this.errorFromCheck = true
     }
   }
 
