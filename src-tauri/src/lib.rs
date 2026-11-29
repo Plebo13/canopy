@@ -5,6 +5,7 @@ pub mod commands;
 pub mod git;
 pub mod journal;
 pub mod paths;
+pub mod prompts;
 pub mod repos;
 pub mod state;
 
@@ -17,6 +18,8 @@ use git::ops::Ops;
 use journal::FileJournal;
 
 use git::GitCli;
+use git::askpass::Askpass;
+use prompts::UiPrompter;
 use repos::RepoList;
 use state::AppState;
 
@@ -45,7 +48,14 @@ pub fn run() {
             let journal = Arc::new(FileJournal::new(
                 app.path().app_data_dir()?.join(JOURNAL_DIR),
             ));
-            let ops = Ops::new(git.clone(), journal);
+            // Git runs the Canopy executable as askpass (see `git::askpass`).
+            let prompter = Arc::new(UiPrompter::new(app.handle().clone()));
+            let mut ops = Ops::new(git.clone(), journal);
+            match std::env::current_exe() {
+                Ok(exe) => ops = ops.with_askpass(Askpass::new(exe, prompter.clone())),
+                Err(err) => log::warn!("no askpass: cannot find the Canopy executable: {err}"),
+            }
+            app.manage(prompter);
             app.manage(AppState::new(git, ops, repos));
             Ok(())
         })
@@ -81,6 +91,26 @@ pub fn run() {
             commands::branches::create_branch,
             commands::branches::rename_branch,
             commands::branches::delete_branch,
+            commands::remote::fetch,
+            commands::remote::pull,
+            commands::remote::push,
+            commands::remote::clone_repository,
+            commands::remote::init_repository,
+            commands::remote::answer_prompt,
+            commands::operations::merge,
+            commands::operations::cherry_pick,
+            commands::operations::revert,
+            commands::operations::abort_sequence,
+            commands::operations::reset_preview,
+            commands::operations::reset,
+            commands::operations::stash_list,
+            commands::operations::stash_push,
+            commands::operations::stash_apply,
+            commands::operations::stash_drop,
+            commands::operations::worktrees,
+            commands::operations::add_worktree,
+            commands::operations::remove_worktree,
+            commands::operations::prune_worktrees,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");
