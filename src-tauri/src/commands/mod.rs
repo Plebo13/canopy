@@ -7,6 +7,7 @@ pub mod config;
 pub mod git;
 pub mod history;
 pub mod repos;
+pub mod worktree;
 
 use std::sync::PoisonError;
 

@@ -1,11 +1,11 @@
 //! State shared by all Tauri commands.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::git::ops::Ops;
-use crate::git::{GitCli, LogStream};
+use crate::git::{CancelToken, GitCli, LogStream};
 use crate::repos::RepoList;
 
 /// At most this many history streams stay open. Opening one more closes the
@@ -25,6 +25,24 @@ pub struct AppState {
     /// Open history streams by ID. IDs only grow, so the first is the oldest.
     logs: Mutex<BTreeMap<u64, SharedLog>>,
     next_log_id: AtomicU64,
+    /// Cancel tokens of running operations, by an ID that the frontend chose.
+    operations: Arc<Mutex<HashMap<u64, CancelToken>>>,
+}
+
+/// Removes a running operation from [`AppState`] when it ends.
+pub struct OperationGuard {
+    id: Option<u64>,
+    operations: Arc<Mutex<HashMap<u64, CancelToken>>>,
+    pub cancel: CancelToken,
+}
+
+impl Drop for OperationGuard {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            let mut ops = self.operations.lock().unwrap_or_else(|e| e.into_inner());
+            ops.remove(&id);
+        }
+    }
 }
 
 impl AppState {
@@ -36,6 +54,30 @@ impl AppState {
             scan: Mutex::new(None),
             logs: Mutex::new(BTreeMap::new()),
             next_log_id: AtomicU64::new(1),
+            operations: Arc::default(),
+        }
+    }
+
+    /// Registers an operation, so `cancel_operation(id)` can stop it. Without
+    /// an ID the operation cannot be cancelled from the UI.
+    pub fn begin_operation(&self, id: Option<u64>) -> OperationGuard {
+        let cancel = CancelToken::new();
+        if let Some(id) = id {
+            let mut ops = self.operations.lock().unwrap_or_else(|e| e.into_inner());
+            ops.insert(id, cancel.clone());
+        }
+        OperationGuard {
+            id,
+            operations: Arc::clone(&self.operations),
+            cancel,
+        }
+    }
+
+    /// Cancels a running operation. Does nothing if it already ended.
+    pub fn cancel_operation(&self, id: u64) {
+        let ops = self.operations.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cancel) = ops.get(&id) {
+            cancel.cancel();
         }
     }
 
