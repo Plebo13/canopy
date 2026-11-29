@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{CancelToken, CommandObserver, CommandRecord, GitCli, GitError};
 
+mod branches;
 mod worktree;
 
 pub use worktree::PatchAction;

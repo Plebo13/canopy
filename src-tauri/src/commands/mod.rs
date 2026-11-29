@@ -3,6 +3,7 @@
 //! Keep handlers thin: parse input, call the Git layer or the repository
 //! list, map the result. No Git logic belongs here.
 
+pub mod branches;
 pub mod config;
 pub mod git;
 pub mod history;
@@ -18,14 +19,24 @@ use crate::repos::StoreError;
 
 /// Error type returned to the frontend. Serializes to a readable message.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CommandError {
     message: String,
+    /// Set for errors the UI handles in a special way, for example
+    /// `notMerged`. The UI must not parse `message`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'static str>,
+    /// Number of commits for `notMerged`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commits: Option<u64>,
 }
 
 impl CommandError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            code: None,
+            commits: None,
         }
     }
 }
@@ -33,7 +44,12 @@ impl CommandError {
 impl From<GitError> for CommandError {
     fn from(err: GitError) -> Self {
         log::warn!("{err}");
-        Self::new(err.to_string())
+        let mut out = Self::new(err.to_string());
+        if let GitError::NotMerged { commits, .. } = err {
+            out.code = Some("notMerged");
+            out.commits = Some(commits);
+        }
+        out
     }
 }
 

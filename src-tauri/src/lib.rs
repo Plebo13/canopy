@@ -74,6 +74,14 @@ pub fn run() {
             commands::worktree::head_info,
             commands::worktree::commit,
             commands::worktree::cancel_operation,
+            commands::branches::refs,
+            commands::branches::ref_fingerprint,
+            commands::branches::checkout_branch,
+            commands::branches::checkout_remote_branch,
+            commands::branches::checkout_detached,
+            commands::branches::create_branch,
+            commands::branches::rename_branch,
+            commands::branches::delete_branch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");

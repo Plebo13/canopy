@@ -40,6 +40,12 @@ pub enum GitError {
     #[error("{0}")]
     Stale(String),
 
+    /// `git branch -d` would refuse: the branch has commits that are not in
+    /// its upstream (or in `HEAD` if it has no upstream). Deleting it anyway
+    /// needs a second confirmation.
+    #[error("the branch {branch} has {commits} commits that are not merged")]
+    NotMerged { branch: String, commits: u64 },
+
     /// The operation was cancelled by the user.
     #[error("the operation was cancelled")]
     Cancelled,
