@@ -367,6 +367,7 @@ mod tests {
         let info = f.cli().head_info(&f.repo).await.unwrap();
         assert_eq!(info.sequence, Some(Sequence::CherryPick));
         assert!(!info.merging);
+        assert!(info.sequence_message.unwrap().starts_with("Theirs"));
 
         let preview = f.cli().reset_preview(&f.repo, &first).await.unwrap();
         assert_eq!(preview.commits_left, 1);

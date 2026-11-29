@@ -1,6 +1,6 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Status } from '../api/worktree'
+import type { HeadInfo, Status } from '../api/worktree'
 import { Changes } from './changes.svelte'
 import { confirm } from './confirm.svelte'
 
@@ -113,5 +113,30 @@ describe('Changes', () => {
     const args = calls.find((x) => x.cmd === 'discard_paths')!.args as Record<string, unknown>
     expect(args.tracked).toEqual([])
     expect(args.untracked).toEqual([{ path: 'new.txt', pathBytes: undefined }])
+  })
+})
+
+describe('Changes prepared message', () => {
+  it('fills an empty editor during a merge and clears it after an abort', async () => {
+    let head: HeadInfo = {
+      message: 'm',
+      pushedTo: [],
+      merging: true,
+      sequence: 'merge',
+      sequenceMessage: "Merge branch 'x'\n\nConflicts:\n\ta.txt",
+    }
+    mockIPC((cmd) => {
+      if (cmd === 'status') return { branch: {}, entries: [], truncated: false }
+      if (cmd === 'head_info') return head
+      return null
+    })
+    const changes = new Changes('/repo')
+    await changes.refresh()
+    expect(changes.subject).toBe("Merge branch 'x'")
+    expect(changes.canCommit).toBe(true)
+
+    head = { ...head, merging: false, sequence: null, sequenceMessage: null }
+    await changes.refresh()
+    expect(changes.subject).toBe('')
   })
 })

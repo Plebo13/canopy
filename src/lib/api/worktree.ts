@@ -85,6 +85,8 @@ export interface HeadInfo {
   merging: boolean
   /** A merge, cherry-pick or revert that stopped on conflicts. */
   sequence: 'merge' | 'cherryPick' | 'revert' | null
+  /** The message Git prepared for the commit that ends the sequence. */
+  sequenceMessage: string | null
 }
 
 export const repoPath = (entry: StatusEntry): RepoPath => ({

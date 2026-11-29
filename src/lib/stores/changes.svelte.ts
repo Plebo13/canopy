@@ -64,6 +64,8 @@ export class Changes {
   private rowAnchor: string | null = null
   private generation = 0
   private commitOpId: number | null = null
+  /** The prepared message that the editor was filled with, if any. */
+  private prepared: string | null = null
 
   constructor(repo: string) {
     this.repo = repo
@@ -81,6 +83,7 @@ export class Changes {
       const [status, head] = await Promise.all([api.getStatus(this.repo), api.headInfo(this.repo)])
       this.status = status
       this.head = head
+      this.usePreparedMessage(head)
     } catch (err) {
       this.showError('Could not read the status', err)
       return
@@ -306,7 +309,8 @@ export class Changes {
       !this.busy &&
       !this.committing &&
       this.subject.trim().length > 0 &&
-      (staged || this.amend) &&
+      // A merge can end with a commit that changes nothing.
+      (staged || this.amend || this.head?.merging === true) &&
       !(this.amend && !this.head?.message)
     )
   }
@@ -344,6 +348,27 @@ export class Changes {
 
   // ---- Helpers ----
 
+  /**
+   * A stopped merge, cherry-pick or revert: offer Git's prepared message in
+   * an empty editor. When the sequence ends (abort), an unchanged prepared
+   * message is cleared again.
+   */
+  private usePreparedMessage(head: HeadInfo): void {
+    const empty = !this.subject.trim() && !this.body.trim()
+    if (head.sequenceMessage && empty && !this.amend) {
+      const { subject, body } = splitMessage(head.sequenceMessage)
+      this.subject = subject
+      this.body = body
+      this.prepared = head.sequenceMessage
+    } else if (!head.sequence && this.prepared !== null) {
+      if (commitMessage(this.subject, this.body) === commitMessage(...splitPair(this.prepared))) {
+        this.subject = ''
+        this.body = ''
+      }
+      this.prepared = null
+    }
+  }
+
   private async run(title: string, action: () => Promise<void>): Promise<void> {
     if (this.busy) return
     this.busy = true
@@ -380,4 +405,9 @@ export class Changes {
       null
     )
   }
+}
+
+function splitPair(message: string): [string, string] {
+  const { subject, body } = splitMessage(message)
+  return [subject, body]
 }

@@ -37,6 +37,9 @@ pub struct HeadInfo {
     /// A merge, cherry-pick or revert stopped on conflicts and can be
     /// aborted. A rebase in progress is not shown (Canopy does not rebase).
     pub sequence: Option<Sequence>,
+    /// The message Git prepared for the commit that ends the sequence
+    /// (`.git/MERGE_MSG`), without comment lines.
+    pub sequence_message: Option<String>,
 }
 
 /// What stopped with conflicts and can be aborted.
@@ -172,12 +175,17 @@ impl GitCli {
         } else {
             None
         };
+        let sequence_message = match sequence {
+            Some(_) => self.prepared_message(repo).await?,
+            None => None,
+        };
         if self.head_commit(repo).await?.is_none() {
             return Ok(HeadInfo {
                 message: None,
                 pushed_to: Vec::new(),
                 merging,
                 sequence,
+                sequence_message,
             });
         }
         let message = self
@@ -221,7 +229,22 @@ impl GitCli {
             pushed_to,
             merging,
             sequence,
+            sequence_message,
         })
+    }
+
+    /// Reads `MERGE_MSG` and drops the `#` lines that Git adds as help.
+    async fn prepared_message(&self, repo: &Path) -> Result<Option<String>, GitError> {
+        let out = self
+            .run(Some(repo), ["rev-parse", "--git-path", "MERGE_MSG"])
+            .await?;
+        let path = repo.join(out.stdout_string()?.trim_end_matches(['\r', '\n']));
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Ok(None);
+        };
+        let text: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
+        let text = text.join("\n").trim().to_owned();
+        Ok((!text.is_empty()).then_some(text))
     }
 
     /// True if a pseudo ref such as `MERGE_HEAD` exists.

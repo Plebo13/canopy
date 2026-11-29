@@ -90,6 +90,13 @@
     ]
   }
 
+  /** HEAD as the start of a new branch: the current branch, or the commit. */
+  function headStart(): { ref: string; label: string } {
+    if (currentName) return { ref: `refs/heads/${currentName}`, label: currentName }
+    const commit = branches.refs?.headCommit ?? ''
+    return { ref: commit, label: commit.slice(0, 7) }
+  }
+
   const isThisRepo = (path: string) => normalizeSlashes(path) === normalizeSlashes(repo)
 
   function onContextMenu(event: MouseEvent) {
@@ -194,13 +201,25 @@
       }
       case 'section':
         if (row.id === 'branches') {
-          return [{ label: 'New branch…', action: () => branches.create(), disabled: busy }]
+          return [
+            { label: 'New branch…', action: () => branches.create(), disabled: busy },
+            {
+              label: 'New worktree with a new branch…',
+              action: async () => actions.addWorktree(headStart(), await worktreeFolder()),
+              disabled: busy || !branches.refs?.headCommit,
+            },
+          ]
         }
         if (row.id === 'stashes') {
           return [{ label: 'Stash changes…', action: () => actions.stash(), disabled: busy }]
         }
         if (row.id === 'worktrees') {
           return [
+            {
+              label: 'New worktree with a new branch…',
+              action: async () => actions.addWorktree(headStart(), await worktreeFolder()),
+              disabled: busy || !branches.refs?.headCommit,
+            },
             {
               label: 'Prune missing worktrees',
               action: () => actions.pruneWorktrees(),
