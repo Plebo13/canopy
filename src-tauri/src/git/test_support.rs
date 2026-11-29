@@ -264,8 +264,23 @@ mod tests {
         let f = Fixture::new().await;
         let email = f.git(&["config", "user.email"]).await;
         assert_eq!(email.trim(), FIXTURE_EMAIL);
-        let origin = f.git(&["config", "--show-origin", "user.email"]).await;
-        assert!(origin.contains("home/.gitconfig"), "origin: {origin}");
+        // `-z` prints `scope NUL file:<path> NUL value`, without quotes.
+        let out = f
+            .git(&[
+                "config",
+                "--show-scope",
+                "--show-origin",
+                "-z",
+                "user.email",
+            ])
+            .await;
+        let fields: Vec<&str> = out.split('\0').collect();
+        assert_eq!(fields[0], "global", "output: {out:?}");
+        let file = fields[1].strip_prefix("file:").unwrap();
+        assert_eq!(
+            normalize_path(Path::new(file)),
+            normalize_path(&f.home.join(".gitconfig"))
+        );
     }
 
     #[tokio::test]
