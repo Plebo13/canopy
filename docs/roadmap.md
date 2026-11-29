@@ -281,6 +281,8 @@ Limits (later work):
 ## Phase 6: Polish, bugs and release
 
 - [ ] Fix all bugs in the bug list below.
+  - [x] macOS app menu: **File > Close Tab** (`Cmd+W`) sends `menu:close-tab`
+        to the main window. **Close Window** moves to `Cmd+Shift+W`.
 - [ ] Theme toggle: light, dark, system. Saved in local storage.
 - [ ] Keyboard shortcuts for all primary actions, listed in a help overlay.
       Every action can be reached with the keyboard only.
@@ -301,7 +303,8 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 ## Known bugs
 
 - [ ] Cmd+W / Ctrl+W closes the whole window instead of the active tab.
-      A custom app menu is needed.
+      The macOS app menu sends `menu:close-tab`. The frontend must close the
+      active tab on this event and on Ctrl+W (Windows and Linux).
 - [x] History: `select()` with an index out of range did not cancel the
       pending details timer, and it did not clear `detailsError`. An old error
       could stay on screen. Fixed in `src/lib/stores/history.svelte.ts`.

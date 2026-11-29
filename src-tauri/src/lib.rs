@@ -4,6 +4,8 @@ pub mod command_log;
 pub mod commands;
 pub mod git;
 pub mod journal;
+#[cfg(target_os = "macos")]
+mod menu;
 pub mod paths;
 pub mod prompts;
 pub mod repos;
@@ -31,8 +33,11 @@ const JOURNAL_DIR: &str = "journal";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Only macOS gets a menu bar: Cmd+W must close a tab, not the window.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::handle_event);
+    builder
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
