@@ -302,9 +302,9 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 
 - [ ] Cmd+W / Ctrl+W closes the whole window instead of the active tab.
       A custom app menu is needed.
-- [ ] History: `select()` with an index out of range does not cancel the
-      pending details timer, and it does not clear `detailsError`. An old error
-      can stay on screen. (`src/lib/stores/history.svelte.ts`)
+- [x] History: `select()` with an index out of range did not cancel the
+      pending details timer, and it did not clear `detailsError`. An old error
+      could stay on screen. Fixed in `src/lib/stores/history.svelte.ts`.
 - [x] History: `checkForChanges()` only compares HEAD. New or moved branches and
       tags do not show until the next reload. Fixed with `ref_fingerprint`.
 - [x] History: an error from `checkForChanges()` stays visible after the next
