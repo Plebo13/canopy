@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{
     DiffLine, FileDiff, GitCli, GitError, Hunk, LineKind, MAX_DIFF_LINES, PatchParser, RawPatch,
@@ -34,7 +34,38 @@ pub struct HeadInfo {
     pub pushed_to: Vec<String>,
     /// A merge is in progress (`MERGE_HEAD` exists).
     pub merging: bool,
+    /// A merge, cherry-pick or revert stopped on conflicts and can be
+    /// aborted. A rebase in progress is not shown (Canopy does not rebase).
+    pub sequence: Option<Sequence>,
+    /// The message Git prepared for the commit that ends the sequence
+    /// (`.git/MERGE_MSG`), without comment lines.
+    pub sequence_message: Option<String>,
 }
+
+/// What stopped with conflicts and can be aborted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Sequence {
+    Merge,
+    CherryPick,
+    Revert,
+}
+
+/// What a reset to a commit changes, for the confirmation dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetPreview {
+    /// Commits that are on `HEAD` but not on the target. After the reset,
+    /// no branch may contain them (the reflog and the journal still do).
+    pub commits_left: u64,
+    /// Tracked files with uncommitted changes, staged or not. A hard reset
+    /// loses these changes.
+    pub changed_files: Vec<String>,
+    pub files_truncated: bool,
+}
+
+/// At most this many changed files are listed in a reset preview.
+const MAX_PREVIEW_FILES: usize = 500;
 
 impl GitCli {
     /// The diff of one file in the working tree or the index, for display.
@@ -134,22 +165,27 @@ impl GitCli {
 
     /// Information about `HEAD` for the commit editor.
     pub async fn head_info(&self, repo: &Path) -> Result<HeadInfo, GitError> {
-        let merging = match self
-            .run(
-                Some(repo),
-                ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"],
-            )
-            .await
-        {
-            Ok(_) => true,
-            Err(GitError::Failed { code: Some(1), .. }) => false,
-            Err(err) => return Err(err),
+        let merging = self.has_ref(repo, "MERGE_HEAD").await?;
+        let sequence = if merging {
+            Some(Sequence::Merge)
+        } else if self.has_ref(repo, "CHERRY_PICK_HEAD").await? {
+            Some(Sequence::CherryPick)
+        } else if self.has_ref(repo, "REVERT_HEAD").await? {
+            Some(Sequence::Revert)
+        } else {
+            None
+        };
+        let sequence_message = match sequence {
+            Some(_) => self.prepared_message(repo).await?,
+            None => None,
         };
         if self.head_commit(repo).await?.is_none() {
             return Ok(HeadInfo {
                 message: None,
                 pushed_to: Vec::new(),
                 merging,
+                sequence,
+                sequence_message,
             });
         }
         let message = self
@@ -192,6 +228,67 @@ impl GitCli {
             message: Some(message),
             pushed_to,
             merging,
+            sequence,
+            sequence_message,
+        })
+    }
+
+    /// Reads `MERGE_MSG` and drops the `#` lines that Git adds as help.
+    async fn prepared_message(&self, repo: &Path) -> Result<Option<String>, GitError> {
+        let out = self
+            .run(Some(repo), ["rev-parse", "--git-path", "MERGE_MSG"])
+            .await?;
+        let path = repo.join(out.stdout_string()?.trim_end_matches(['\r', '\n']));
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Ok(None);
+        };
+        let text: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
+        let text = text.join("\n").trim().to_owned();
+        Ok((!text.is_empty()).then_some(text))
+    }
+
+    /// True if a pseudo ref such as `MERGE_HEAD` exists.
+    async fn has_ref(&self, repo: &Path, name: &str) -> Result<bool, GitError> {
+        match self
+            .run(Some(repo), ["rev-parse", "--quiet", "--verify", name])
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(GitError::Failed { code: Some(1), .. }) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// What a reset of `HEAD` to `commit` would change.
+    pub async fn reset_preview(&self, repo: &Path, commit: &str) -> Result<ResetPreview, GitError> {
+        if !(commit.len() >= 4 && commit.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return Err(GitError::InvalidArgument(format!(
+                "{commit} is not a commit hash"
+            )));
+        }
+        let range = format!("{commit}..HEAD");
+        let out = self
+            .run(Some(repo), ["rev-list", "--count", &range, "--"])
+            .await?;
+        let commits_left = out.stdout_string()?.trim().parse().unwrap_or(0);
+        let out = self
+            .run(
+                Some(repo),
+                ["diff", "--name-only", "-z", "--no-renames", "HEAD", "--"],
+            )
+            .await?;
+        let mut changed_files: Vec<String> = out
+            .stdout
+            .split(|&b| b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect();
+        let files_truncated = changed_files.len() > MAX_PREVIEW_FILES;
+        changed_files.truncate(MAX_PREVIEW_FILES);
+        Ok(ResetPreview {
+            commits_left,
+            changed_files,
+            files_truncated,
         })
     }
 }

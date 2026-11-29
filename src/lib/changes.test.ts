@@ -134,3 +134,15 @@ describe('key sets', () => {
     expect([...toggleKey(keySet(['a']), 'a')]).toEqual([])
   })
 })
+
+describe('errorHint for remote operations', () => {
+  it('explains rejected and stale pushes', () => {
+    expect(
+      errorHint(' ! [rejected]        main -> main (fetch first)\nerror: failed to push'),
+    ).toContain('Pull first')
+    expect(errorHint(' ! [rejected]        main -> main (stale info)')).toContain('Someone pushed')
+    expect(errorHint('fatal: Need to specify how to reconcile divergent branches.')).toContain(
+      'pull.rebase',
+    )
+  })
+})

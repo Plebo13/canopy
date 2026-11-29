@@ -232,7 +232,7 @@ export function errorHint(message: string): string | null {
     ],
     [
       /terminal prompts disabled|could not read Username|could not read Password/i,
-      'Git asked for input that Canopy cannot show yet. Set up a credential helper or an SSH agent.',
+      'Git asked for input in a terminal, which Canopy cannot show. Set up a credential helper or an SSH agent, or check the askpass values in Git setup.',
     ],
     [
       /Permission denied \(publickey/i,
@@ -241,6 +241,26 @@ export function errorHint(message: string): string | null {
     [
       /Host key verification failed/i,
       'The SSH host key is unknown or changed. Check it in a terminal first.',
+    ],
+    [
+      /stale info/i,
+      'Someone pushed to the branch after your last fetch. Fetch, look at the new commits, and then decide again.',
+    ],
+    [
+      /\(fetch first\)|non-fast-forward|tip of your current branch is behind/i,
+      'The remote branch has commits that your branch does not have. Pull first, then push again.',
+    ],
+    [
+      /divergent branches|Need to specify how to reconcile/i,
+      'Your branch and its upstream both have new commits. Set pull.rebase (true or false) in your Git config to choose rebase or merge. Git setup shows the current value.',
+    ],
+    [
+      /would be overwritten by (merge|checkout)|Please commit your changes or stash them/i,
+      'Your local changes would be overwritten. Commit or stash them first.',
+    ],
+    [
+      /has no upstream branch|no tracking information/i,
+      'The branch has no upstream. Push it once to set one.',
     ],
   ]
   return rules.find(([re]) => re.test(message))?.[1] ?? null

@@ -6,6 +6,7 @@
 //!
 //! This module must stay free of UI and Tauri concerns.
 
+pub mod askpass;
 mod cancel;
 mod cli;
 mod config;
@@ -19,7 +20,9 @@ pub(crate) mod path;
 mod refs;
 mod repo;
 mod scan;
+mod stash;
 mod status;
+mod tree;
 mod version;
 mod worktree;
 
@@ -37,12 +40,13 @@ pub use path::RepoPath;
 pub use refs::{LocalBranch, Refs, Remote, RemoteBranch, Tag, Upstream};
 pub use repo::Head;
 pub use scan::find_repositories;
+pub use stash::{StashEntry, Worktree};
 pub use status::{
     BranchStatus, ConflictKind, EntryKind, EntryState, MAX_STATUS_ENTRIES, Status, StatusEntry,
     StatusParser,
 };
 pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
-pub use worktree::{DiffSide, HeadInfo, untracked_file_diff};
+pub use worktree::{DiffSide, HeadInfo, ResetPreview, Sequence, untracked_file_diff};
 
 #[cfg(test)]
 pub(crate) mod test_support;

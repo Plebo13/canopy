@@ -7,6 +7,8 @@ export interface CommandError {
   code?: string
   /** Number of commits, for `notMerged`. */
   commits?: number
+  /** Number of files, for `worktreeDirty`. */
+  files?: number
 }
 
 /** Returns a readable message for any error thrown by `invoke`. */

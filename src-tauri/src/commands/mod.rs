@@ -7,6 +7,8 @@ pub mod branches;
 pub mod config;
 pub mod git;
 pub mod history;
+pub mod operations;
+pub mod remote;
 pub mod repos;
 pub mod worktree;
 
@@ -29,6 +31,9 @@ pub struct CommandError {
     /// Number of commits for `notMerged`.
     #[serde(skip_serializing_if = "Option::is_none")]
     commits: Option<u64>,
+    /// Number of files for `worktreeDirty`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<u64>,
 }
 
 impl CommandError {
@@ -37,6 +42,7 @@ impl CommandError {
             message: message.into(),
             code: None,
             commits: None,
+            files: None,
         }
     }
 }
@@ -45,9 +51,17 @@ impl From<GitError> for CommandError {
     fn from(err: GitError) -> Self {
         log::warn!("{err}");
         let mut out = Self::new(err.to_string());
-        if let GitError::NotMerged { commits, .. } = err {
-            out.code = Some("notMerged");
-            out.commits = Some(commits);
+        match err {
+            GitError::NotMerged { commits, .. } => {
+                out.code = Some("notMerged");
+                out.commits = Some(commits);
+            }
+            GitError::WorktreeDirty { files, .. } => {
+                out.code = Some("worktreeDirty");
+                out.files = Some(files);
+            }
+            GitError::Cancelled => out.code = Some("cancelled"),
+            _ => {}
         }
         out
     }

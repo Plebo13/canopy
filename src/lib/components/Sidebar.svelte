@@ -1,13 +1,22 @@
 <script lang="ts">
+  import { open as openDialog } from '@tauri-apps/plugin-dialog'
   import { isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
+  import { formatTime } from '../history'
+  import { normalizeSlashes } from '../repos'
   import type { Branches } from '../stores/branches.svelte'
+  import type { RepoActions } from '../stores/repoActions.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
 
   let {
     branches,
+    actions,
+    repo,
     onshowcommit,
   }: {
     branches: Branches
+    actions: RepoActions
+    /** The path of this tab's repository (a worktree path is compared to it). */
+    repo: string
     /** Called when a row is selected, with the commit it points to. */
     onshowcommit: (hash: string) => void
   } = $props()
@@ -20,9 +29,10 @@
   let menu = $state.raw<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null)
 
   const rows = $derived(branches.rows)
-  const busy = $derived(branches.busyLabel !== null)
-  const focusedIndex = $derived(rows.findIndex((r) => r.key === branches.focusedKey))
   const head = $derived(branches.refs?.head ?? null)
+  const busy = $derived(branches.busyLabel !== null || actions.busy)
+  const currentName = $derived(head?.kind === 'branch' ? head.name : null)
+  const focusedIndex = $derived(rows.findIndex((r) => r.key === branches.focusedKey))
 
   function select(index: number) {
     const row = rows[index]
@@ -48,8 +58,46 @@
 
   function onDblClick(event: MouseEvent) {
     const index = rowAt(event)
-    if (index !== -1 && !busy) void branches.checkout(rows[index])
+    if (index !== -1 && !busy) primary(rows[index])
   }
+
+  /** Enter and double-click: check out a ref, apply a stash, open a worktree. */
+  function primary(row: Row) {
+    if (row.kind === 'stash') void actions.applyStash(row.stash, false)
+    else if (row.kind === 'worktree') actions.onOpenRepository?.(row.worktree.path)
+    else void branches.checkout(row)
+  }
+
+  /** Asks for the parent folder of a new worktree. */
+  async function worktreeFolder(): Promise<string | null> {
+    const folder = await openDialog({ directory: true, title: 'Folder for the new worktree' })
+    return typeof folder === 'string' ? folder : null
+  }
+
+  function mergeItems(refname: string, label: string): MenuItem[] {
+    if (!currentName) return []
+    return [
+      {
+        label: `Merge into ${currentName}`,
+        action: () => actions.merge(refname, label, false, currentName),
+        disabled: busy,
+      },
+      {
+        label: `Merge into ${currentName} (merge commit)`,
+        action: () => actions.merge(refname, label, true, currentName),
+        disabled: busy,
+      },
+    ]
+  }
+
+  /** HEAD as the start of a new branch: the current branch, or the commit. */
+  function headStart(): { ref: string; label: string } {
+    if (currentName) return { ref: `refs/heads/${currentName}`, label: currentName }
+    const commit = branches.refs?.headCommit ?? ''
+    return { ref: commit, label: commit.slice(0, 7) }
+  }
+
+  const isThisRepo = (path: string) => normalizeSlashes(path) === normalizeSlashes(repo)
 
   function onContextMenu(event: MouseEvent) {
     const index = rowAt(event)
@@ -79,9 +127,15 @@
             action: () => branches.checkoutLocal(b),
             disabled: b.current || busy,
           },
+          ...(b.current ? [] : mergeItems(b.refname, b.name)),
           {
             label: 'New branch from here…',
             action: () => branches.create({ ref: b.refname, label: b.name }),
+          },
+          {
+            label: 'Open in a new worktree…',
+            action: async () => actions.addWorktreeForBranch(b.name, await worktreeFolder()),
+            disabled: b.current || busy,
           },
           { label: 'Rename…', action: () => branches.rename(b), disabled: busy },
           {
@@ -100,6 +154,7 @@
             action: () => branches.checkoutRemote(b),
             disabled: busy,
           },
+          ...mergeItems(b.refname, b.shortName),
           {
             label: 'New branch from here…',
             action: () => branches.create({ ref: b.refname, label: b.shortName }),
@@ -116,10 +171,63 @@
           },
         ]
       }
+      case 'stash': {
+        const st = row.stash
+        return [
+          { label: 'Apply', action: () => actions.applyStash(st, false), disabled: busy },
+          {
+            label: 'Pop (apply and drop)',
+            action: () => actions.applyStash(st, true),
+            disabled: busy,
+          },
+          { label: 'Drop…', action: () => actions.dropStash(st), disabled: busy, danger: true },
+        ]
+      }
+      case 'worktree': {
+        const w = row.worktree
+        return [
+          {
+            label: 'Open in a tab',
+            action: () => actions.onOpenRepository?.(w.path),
+            disabled: isThisRepo(w.path),
+          },
+          {
+            label: 'Remove…',
+            action: () => actions.removeWorktree(w),
+            disabled: w.main || isThisRepo(w.path) || busy,
+            danger: true,
+          },
+        ]
+      }
       case 'section':
-        return row.id === 'branches'
-          ? [{ label: 'New branch…', action: () => branches.create(), disabled: busy }]
-          : []
+        if (row.id === 'branches') {
+          return [
+            { label: 'New branch…', action: () => branches.create(), disabled: busy },
+            {
+              label: 'New worktree with a new branch…',
+              action: async () => actions.addWorktree(headStart(), await worktreeFolder()),
+              disabled: busy || !branches.refs?.headCommit,
+            },
+          ]
+        }
+        if (row.id === 'stashes') {
+          return [{ label: 'Stash changes…', action: () => actions.stash(), disabled: busy }]
+        }
+        if (row.id === 'worktrees') {
+          return [
+            {
+              label: 'New worktree with a new branch…',
+              action: async () => actions.addWorktree(headStart(), await worktreeFolder()),
+              disabled: busy || !branches.refs?.headCommit,
+            },
+            {
+              label: 'Prune missing worktrees',
+              action: () => actions.pruneWorktrees(),
+              disabled: busy,
+            },
+          ]
+        }
+        return []
       default:
         return []
     }
@@ -136,6 +244,10 @@
         return row.remote.name
       case 'tag':
         return row.tag.name
+      case 'stash':
+        return `stash@{${row.stash.index}}`
+      case 'worktree':
+        return row.worktree.path
       case 'more':
         return `${row.hidden} more`
     }
@@ -168,7 +280,7 @@
         break
       case 'Enter':
         event.preventDefault()
-        if (!busy) void branches.checkout(row)
+        if (!busy) primary(row)
         break
       case 'F2':
         if (row.kind === 'branch') {
@@ -181,6 +293,16 @@
         if (row.kind === 'branch' && !row.branch.current) {
           event.preventDefault()
           void branches.delete(row.branch)
+        } else if (row.kind === 'stash') {
+          event.preventDefault()
+          void actions.dropStash(row.stash)
+        } else if (
+          row.kind === 'worktree' &&
+          !row.worktree.main &&
+          !isThisRepo(row.worktree.path)
+        ) {
+          event.preventDefault()
+          void actions.removeWorktree(row.worktree)
         }
         break
       case 'ContextMenu':
@@ -341,6 +463,20 @@
             title={row.tag.annotated ? `${row.tag.name} (annotated)` : row.tag.name}
           >
             {row.tag.name}
+          </span>
+        {:else if row.kind === 'stash'}
+          <span class="name" title={row.stash.message}>{row.stash.message}</span>
+          <span class="count">{formatTime(row.stash.time)}</span>
+        {:else if row.kind === 'worktree'}
+          <span class="remote-info">
+            <span class="name" class:current={isThisRepo(row.worktree.path)}>
+              {row.worktree.branch ?? `detached at ${row.worktree.head?.slice(0, 7) ?? '?'}`}
+            </span>
+            <span class="url" title={row.worktree.path}>
+              {row.worktree.path}{row.worktree.main ? ' (main)' : ''}{row.worktree.prunable
+                ? ' (missing)'
+                : ''}{row.worktree.locked !== null ? ' (locked)' : ''}
+            </span>
           </span>
         {:else if row.kind === 'more'}
           <span class="muted">{row.hidden} more. Use the filter to find them.</span>
@@ -510,6 +646,7 @@
   }
 
   .row.tag .name,
+  .row.stash .name,
   .row.remoteBranch .name {
     padding-left: 16px;
   }

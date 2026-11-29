@@ -46,6 +46,11 @@ pub enum GitError {
     #[error("the branch {branch} has {commits} commits that are not merged")]
     NotMerged { branch: String, commits: u64 },
 
+    /// The worktree has uncommitted changes or untracked files. Removing it
+    /// anyway needs a second confirmation.
+    #[error("the worktree {} has {files} changed or untracked files", path.display())]
+    WorktreeDirty { path: PathBuf, files: u64 },
+
     /// The operation was cancelled by the user.
     #[error("the operation was cancelled")]
     Cancelled,

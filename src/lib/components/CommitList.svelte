@@ -3,7 +3,16 @@
   import type { History } from '../stores/history.svelte'
   import RefBadges from './RefBadges.svelte'
 
-  let { history, label }: { history: History; label: string } = $props()
+  let {
+    history,
+    label,
+    oncontextmenu,
+  }: {
+    history: History
+    label: string
+    /** Opens the menu of the commit at `index`, at the given point. */
+    oncontextmenu?: (index: number, x: number, y: number) => void
+  } = $props()
 
   const ROW_HEIGHT = 26
   /** Start loading the next page when this many rows are left below the viewport. */
@@ -52,7 +61,26 @@
     if (row) history.select(Number(row.dataset.index))
   }
 
+  function onContextMenu(event: MouseEvent) {
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
+    if (!row || !oncontextmenu) return
+    event.preventDefault()
+    const index = Number(row.dataset.index)
+    history.select(index)
+    oncontextmenu(index, event.clientX, event.clientY)
+  }
+
   function onKeydown(event: KeyboardEvent) {
+    if (
+      oncontextmenu &&
+      history.selected >= 0 &&
+      (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+    ) {
+      event.preventDefault()
+      const rect = document.getElementById(idPrefix + history.selected)?.getBoundingClientRect()
+      oncontextmenu(history.selected, rect ? rect.left + 40 : 0, rect ? rect.bottom : 0)
+      return
+    }
     const page = Math.max(1, Math.floor(height / ROW_HEIGHT) - 1)
     const current = history.selected
     const moves: Record<string, number> = {
@@ -80,6 +108,7 @@
   onscroll={() => (scrollTop = viewport?.scrollTop ?? 0)}
   onclick={onClick}
   onkeydown={onKeydown}
+  oncontextmenu={onContextMenu}
 >
   <div class="spacer" style:height="{history.commits.length * ROW_HEIGHT}px">
     {#each rows as { commit, index } (commit.hash)}

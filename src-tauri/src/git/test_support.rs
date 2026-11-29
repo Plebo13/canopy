@@ -123,6 +123,12 @@ impl Fixture {
         }
     }
 
+    /// Writes an executable shell script at `file`.
+    pub fn write_script(&self, file: &Path, body: &str) {
+        fs::write(file, format!("#!/bin/sh\n{body}\n")).unwrap();
+        make_executable(file);
+    }
+
     /// Writes a file in the working tree. Creates parent folders.
     pub fn write(&self, path: &str, content: &str) {
         let file = self.repo.join(path);

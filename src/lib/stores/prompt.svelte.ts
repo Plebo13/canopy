@@ -6,6 +6,8 @@ export interface PromptOptions {
   label: string
   value: string
   confirmLabel: string
+  /** The confirm button works with an empty field. */
+  allowEmpty?: boolean
   /** An optional check box, for example "Check out the new branch". */
   option?: { label: string; checked: boolean }
   /**
