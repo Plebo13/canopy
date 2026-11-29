@@ -12,6 +12,28 @@ Canopy is open source and open to contributions from others. Keep this in mind
 when writing code: make it easy for new contributors to read, understand and
 change.
 
+## Principles
+
+These rules apply to every change. Discuss an exception before you write code.
+
+- **Private by default.** No account, no telemetry, no update checks, no
+  network calls except Git talking to the user's own remotes.
+- **Respect the user's Git setup.** `ssh_config`, `core.sshCommand`,
+  `includeIf`, `core.hooksPath`, hooks, credential helpers and commit signing
+  must work as in the terminal. Never reimplement what `git` does, and never
+  override a user setting to make Canopy's work easier.
+- **One command layer for mutations.** Every action that changes a repository
+  goes through the command layer (`src-tauri/src/git/ops/`). It records the
+  ref state before the change in a journal, so an operation-log undo can be
+  added later. Do not call `GitCli::run` for a mutation from anywhere else.
+- **Every Git command is visible.** Each `git` process that Canopy starts,
+  read or write, appears in the command log pane with its arguments, exit
+  code and stderr. Secrets in arguments (for example a password in a URL) are
+  masked.
+- **Confirm destructive operations.** `reset --hard`, force push (also
+  `--force-with-lease`), branch delete, discard, stash drop and worktree
+  remove ask for confirmation first. The dialog names what will be lost.
+
 ## Tech stack
 
 - **Core / backend:** Rust (stable toolchain)
@@ -98,12 +120,18 @@ Write it in Simplified Technical English (ASD-STE100 style):
 
 ## Scope: what Canopy does and doesn't do (for now)
 
-In scope: repository list, open/clone, stage/unstage (file, hunk, line), commit and
-amend, history with branch graph, branches, merge, simple rebase, fetch/pull/push,
-diff viewer (inline and side by side).
+In scope: repository list, open/clone/init, stage/unstage (file, hunk, line),
+discard, commit and amend, history, branches and tags, remotes, merge, simple
+rebase, fetch/pull/push, diff viewer (inline and side by side), stash (push,
+apply, pop, drop), cherry-pick, revert, reset, worktrees, blame, file history,
+conflict resolver (3-way view for merge, cherry-pick and revert), command log,
+effective-config view.
 
-Out of scope until discussed: interactive rebase UI, conflict resolver, submodules,
-stash, hosting-provider integrations (PRs, issues), plugins.
+Planned, but not in the current round: branch graph lanes (the history shows
+refs, but no lane graph yet).
+
+Out of scope until discussed: interactive rebase UI, submodules,
+hosting-provider integrations (PRs, issues), plugins.
 
 ## Testing
 
