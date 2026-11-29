@@ -406,16 +406,17 @@ mod tests {
     async fn paths_are_not_patterns() {
         let dir = tempfile::tempdir().unwrap();
         init_with_commit(dir.path()).await;
-        std::fs::write(dir.path().join("a*.txt"), "star\n").unwrap();
+        // `[b]` is a glob that matches `ab.txt`. Windows does not allow `*` in file names.
+        std::fs::write(dir.path().join("a[b].txt"), "brackets\n").unwrap();
         std::fs::write(dir.path().join("ab.txt"), "other\n").unwrap();
         let (hash, parent) = commit(dir.path(), "add").await;
 
         let diff = GitCli::default()
-            .commit_file_diff(dir.path(), &hash, Some(&parent), "a*.txt", None)
+            .commit_file_diff(dir.path(), &hash, Some(&parent), "a[b].txt", None)
             .await
             .unwrap();
 
-        assert_eq!(texts(&diff), [(LineKind::Added, None, Some(1), "star")]);
+        assert_eq!(texts(&diff), [(LineKind::Added, None, Some(1), "brackets")]);
     }
 
     #[tokio::test]
