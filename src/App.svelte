@@ -2,9 +2,11 @@
   import { onMount } from 'svelte'
   import RepositoryManager from './lib/components/RepositoryManager.svelte'
   import RepositoryView from './lib/components/RepositoryView.svelte'
+  import CommandLogPane from './lib/components/CommandLogPane.svelte'
   import GitProblem from './lib/components/GitProblem.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
+  import { commandLog } from './lib/stores/commandLog.svelte'
   import { gitInfo, loadGitInfo } from './lib/stores/git.svelte'
   import { repos } from './lib/stores/repos.svelte'
   import { panelId } from './lib/tabs'
@@ -15,15 +17,28 @@
   const gitBlocked = $derived(gitInfo.error !== null || gitInfo.info?.supported === false)
 
   onMount(() => {
+    // Listen first, so the commands of the first load are in the log.
+    const stop = commandLog.start()
     loadGitInfo()
     repos.init()
+    return () => void stop.then((unlisten) => unlisten())
   })
 
-  /** Cmd/Ctrl+O opens a repository, Cmd/Ctrl+T shows the repository manager. */
+  /**
+   * Cmd/Ctrl+O opens a repository, Cmd/Ctrl+T shows the repository manager,
+   * Cmd/Ctrl+Shift+L shows or hides the command log.
+   */
   function onKeydown(event: KeyboardEvent) {
     const mod = isMac ? event.metaKey : event.ctrlKey
-    if (!mod || event.shiftKey || event.altKey) return
+    if (!mod || event.altKey) return
     const key = event.key.toLowerCase()
+    if (event.shiftKey) {
+      if (key === 'l') {
+        event.preventDefault()
+        commandLog.open = !commandLog.open
+      }
+      return
+    }
     if (key === 'o') {
       event.preventDefault()
       repos.addWithDialog()
@@ -52,6 +67,9 @@
       {/if}
     {/each}
   </main>
+  {#if commandLog.open}
+    <div class="log"><CommandLogPane /></div>
+  {/if}
   <StatusBar />
 </div>
 
@@ -63,11 +81,18 @@
   .shell {
     height: 100vh;
     display: grid;
-    grid-template-rows: auto 1fr 24px;
+    grid-template-rows: auto 1fr auto 24px;
     grid-template-areas:
       'tabs'
       'content'
+      'log'
       'status';
+  }
+
+  .log {
+    grid-area: log;
+    height: 220px;
+    min-height: 0;
   }
 
   .content {

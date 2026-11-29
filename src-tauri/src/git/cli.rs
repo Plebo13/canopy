@@ -8,6 +8,7 @@ use tokio::process::{Child, ChildStdout, Command};
 use tokio::task::JoinHandle;
 
 use super::GitError;
+use super::observe::{CommandObserver, Outcome, Recorder};
 
 /// Thin async wrapper around the system `git` executable.
 ///
@@ -22,6 +23,10 @@ pub struct GitCli {
     program: PathBuf,
     /// Extra environment for every call. `None` removes the variable.
     env: Arc<Vec<(OsString, Option<OsString>)>>,
+    /// Receives a record of every process, for the command log.
+    observer: Option<Arc<dyn CommandObserver>>,
+    /// Records from this instance are marked as part of a mutation.
+    mutation: bool,
 }
 
 /// Captured output of a successful Git invocation.
@@ -50,7 +55,22 @@ impl GitCli {
         Self {
             program: program.into(),
             env: Arc::default(),
+            observer: None,
+            mutation: false,
         }
+    }
+
+    /// Returns a copy that reports every Git process to `observer`.
+    pub fn with_observer(mut self, observer: Arc<dyn CommandObserver>) -> Self {
+        self.observer = Some(observer);
+        self
+    }
+
+    /// Starts recording one command, if there is an observer.
+    fn recorder(&self, cwd: Option<&Path>, args: &[OsString]) -> Option<Recorder> {
+        self.observer
+            .as_ref()
+            .map(|observer| Recorder::start(observer, cwd, args, self.mutation))
     }
 
     /// Returns a copy that sets `key` to `value` for every call.
@@ -89,12 +109,31 @@ impl GitCli {
         S: AsRef<OsStr>,
     {
         let args = collect_args(args);
-        let output = self
+        // Dropping this future drops the recorder too; it then reports "stopped".
+        let recorder = self.recorder(cwd, &args);
+        let output = match self
             .command(cwd, &args)
             .stdout(Stdio::piped())
             .output()
             .await
-            .map_err(|source| self.spawn_error(source))?;
+        {
+            Ok(output) => output,
+            Err(source) => {
+                let err = self.spawn_error(source);
+                if let Some(r) = recorder {
+                    r.finish(Outcome::NotStarted, None, err.to_string().as_bytes());
+                }
+                return Err(err);
+            }
+        };
+        if let Some(r) = recorder {
+            let outcome = if output.status.success() {
+                Outcome::Ok
+            } else {
+                Outcome::Failed
+            };
+            r.finish(outcome, output.status.code(), &output.stderr);
+        }
 
         if output.status.success() {
             Ok(GitOutput {
@@ -114,11 +153,17 @@ impl GitCli {
         S: AsRef<OsStr>,
     {
         let args = collect_args(args);
-        let mut child = self
-            .command(cwd, &args)
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|source| self.spawn_error(source))?;
+        let recorder = self.recorder(cwd, &args);
+        let mut child = match self.command(cwd, &args).stdout(Stdio::piped()).spawn() {
+            Ok(child) => child,
+            Err(source) => {
+                let err = self.spawn_error(source);
+                if let Some(r) = recorder {
+                    r.finish(Outcome::NotStarted, None, err.to_string().as_bytes());
+                }
+                return Err(err);
+            }
+        };
 
         let stdout = child.stdout.take().expect("stdout is piped");
         let mut stderr = child.stderr.take().expect("stderr is piped");
@@ -134,6 +179,7 @@ impl GitCli {
             child,
             stdout: BufReader::new(stdout),
             stderr,
+            recorder,
         })
     }
 
@@ -188,6 +234,8 @@ pub struct GitProcess {
     child: Child,
     stdout: BufReader<ChildStdout>,
     stderr: JoinHandle<Vec<u8>>,
+    /// Reports the process when it ends, or as "stopped" when dropped early.
+    recorder: Option<Recorder>,
 }
 
 impl GitProcess {
@@ -206,6 +254,14 @@ impl GitProcess {
     pub async fn finish(mut self) -> Result<(), GitError> {
         let status = self.child.wait().await?;
         let stderr = (&mut self.stderr).await.unwrap_or_default();
+        if let Some(r) = self.recorder.take() {
+            let outcome = if status.success() {
+                Outcome::Ok
+            } else {
+                Outcome::Failed
+            };
+            r.finish(outcome, status.code(), &stderr);
+        }
         if status.success() {
             Ok(())
         } else {
@@ -222,12 +278,24 @@ where
     args.into_iter().map(|a| a.as_ref().to_owned()).collect()
 }
 
+/// The Git subcommand in `args`: the first argument after the global
+/// options, for example `status` in `--no-optional-locks status`.
+fn subcommand(args: &[OsString]) -> String {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let text = arg.to_string_lossy();
+        if text == "-c" || text == "-C" {
+            iter.next();
+        } else if !text.starts_with('-') {
+            return text.into_owned();
+        }
+    }
+    String::new()
+}
+
 fn failed(args: &[OsString], status: ExitStatus, stderr: &[u8]) -> GitError {
     GitError::Failed {
-        command: args
-            .first()
-            .map(|a| a.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        command: subcommand(args),
         status: status.to_string(),
         code: status.code(),
         stderr: String::from_utf8_lossy(stderr).trim().to_owned(),
@@ -308,5 +376,83 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, GitError::Spawn { .. }));
+    }
+}
+
+#[cfg(test)]
+mod observer_tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::git::{CommandRecord, Outcome};
+
+    #[derive(Debug, Default)]
+    struct Collect(Mutex<Vec<CommandRecord>>);
+
+    impl CommandObserver for Collect {
+        fn record(&self, record: CommandRecord) {
+            self.0.lock().unwrap().push(record);
+        }
+    }
+
+    fn observed() -> (GitCli, Arc<Collect>) {
+        let collect = Arc::new(Collect::default());
+        let git = GitCli::default().with_observer(collect.clone());
+        (git, collect)
+    }
+
+    #[tokio::test]
+    async fn records_a_failed_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let (git, collect) = observed();
+        let _ = git.run(Some(dir.path()), ["rev-parse", "HEAD"]).await;
+
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records.len(), 1);
+        let r = &records[0];
+        assert_eq!(r.args, ["rev-parse", "HEAD"]);
+        assert_eq!(r.outcome, Outcome::Failed);
+        assert_eq!(r.exit_code, Some(128));
+        assert!(!r.stderr.is_empty());
+        assert!(!r.mutation);
+    }
+
+    #[tokio::test]
+    async fn records_masked_arguments() {
+        // `rev-parse` fails locally; no network is used.
+        let (git, collect) = observed();
+        let _ = git
+            .run(
+                None,
+                ["rev-parse", "https://user:hunter2@example.invalid/x.git"],
+            )
+            .await;
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records[0].args[1], "https://user:***@example.invalid/x.git");
+        assert!(!records[0].stderr.contains("hunter2"));
+    }
+
+    #[tokio::test]
+    async fn records_a_stream_that_was_dropped_as_stopped() {
+        let (git, collect) = observed();
+        let process = git.spawn(None, ["--version"]).unwrap();
+        drop(process);
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records[0].outcome, Outcome::Stopped);
+    }
+
+    #[tokio::test]
+    async fn records_a_missing_executable() {
+        let collect = Arc::new(Collect::default());
+        let git = GitCli::new("canopy-no-such-git-binary").with_observer(collect.clone());
+        let _ = git.version().await;
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records[0].outcome, Outcome::NotStarted);
+    }
+
+    #[test]
+    fn finds_the_subcommand_after_global_options() {
+        let args = collect_args(["-c", "a=b", "--no-optional-locks", "status", "-z"]);
+        assert_eq!(subcommand(&args), "status");
     }
 }

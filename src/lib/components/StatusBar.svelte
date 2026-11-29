@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { commandLog } from '../stores/commandLog.svelte'
   import { gitInfo } from '../stores/git.svelte'
+
+  const shortcut = navigator.userAgent.includes('Mac') ? '⇧⌘L' : 'Ctrl+Shift+L'
 </script>
 
 <footer class="status-bar" aria-live="polite">
@@ -10,6 +13,14 @@
   {:else}
     <span>Detecting Git…</span>
   {/if}
+  <button
+    class="log-toggle"
+    aria-pressed={commandLog.open}
+    title="Show or hide the command log ({shortcut})"
+    onclick={() => (commandLog.open = !commandLog.open)}
+  >
+    Command log
+  </button>
 </footer>
 
 <style>
@@ -22,6 +33,23 @@
     color: var(--color-text-muted);
     background: var(--color-surface);
     border-top: 1px solid var(--color-border);
+  }
+
+  .log-toggle {
+    margin-left: auto;
+    padding: 0 var(--space-2);
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .log-toggle:hover,
+  .log-toggle[aria-pressed='true'] {
+    border-color: var(--color-border);
+    color: var(--color-text);
   }
 
   .error {

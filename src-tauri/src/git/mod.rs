@@ -10,6 +10,7 @@ mod cli;
 mod diff;
 mod error;
 mod log;
+mod observe;
 mod repo;
 mod scan;
 mod status;
@@ -21,6 +22,7 @@ pub use error::GitError;
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogStream, RefKind, RefLabel,
 };
+pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
 pub use repo::Head;
 pub use scan::find_repositories;
 pub use status::{

@@ -39,6 +39,20 @@ starts `git`:
   future is dropped, so callers can cancel any operation.
 - A failure returns `GitError::Failed` with Git's stderr verbatim.
 
+### Command log
+
+- `GitCli` reports every process to a `CommandObserver`
+  (`src-tauri/src/git/observe.rs`): arguments, folder, duration, outcome,
+  exit code and the first 64 KiB of stderr. A process that Canopy stops early
+  (cancel, or enough output read) is reported as "stopped".
+- Credentials in URLs are masked before the record leaves the Git layer
+  (`mask_secrets`). For `http` and `https`, a user name without a password is
+  masked too, because tokens are often given as the user name.
+- The app sends each record as the Tauri event `git-command`. The frontend
+  keeps the last 1000 records in memory. Nothing is written to disk.
+- The pane opens with Cmd/Ctrl+Shift+L or the button in the status bar.
+  **Copy** gives a command line that works in POSIX shells and fish.
+
 ### Thin command handlers
 
 Handlers in `commands/` only convert between Tauri and the Git layer.

@@ -1,12 +1,17 @@
 //! Canopy backend: the Git layer, the repository list and the Tauri commands.
 
+pub mod command_log;
 pub mod commands;
 pub mod git;
 pub mod paths;
 pub mod repos;
 pub mod state;
 
+use std::sync::Arc;
+
 use tauri::Manager;
+
+use command_log::EventObserver;
 
 use git::GitCli;
 use repos::RepoList;
@@ -29,7 +34,9 @@ pub fn run() {
             }
             let file = app.path().app_data_dir()?.join(REPO_LIST_FILE);
             let repos = RepoList::load(file)?;
-            app.manage(AppState::new(GitCli::default(), repos));
+            let git =
+                GitCli::default().with_observer(Arc::new(EventObserver::new(app.handle().clone())));
+            app.manage(AppState::new(git, repos));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
