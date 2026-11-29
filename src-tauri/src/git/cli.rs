@@ -9,6 +9,7 @@ use tokio::task::JoinHandle;
 
 use super::GitError;
 use super::observe::{CommandObserver, Outcome, Recorder};
+use super::tree::ProcessTree;
 
 /// Thin async wrapper around the system `git` executable.
 ///
@@ -154,6 +155,9 @@ impl GitCli {
         }
         let result = match cmd.spawn() {
             Ok(mut child) => {
+                // Kills Git and everything it started (hooks, ssh, helpers)
+                // if this future is dropped before Git exits.
+                let mut tree = ProcessTree::new(&child);
                 if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
                     // Write in the background: Git may fill its output pipes
                     // before it has read all input.
@@ -162,7 +166,9 @@ impl GitCli {
                         // Dropping `stdin` closes it, so Git sees the end.
                     });
                 }
-                child.wait_with_output().await
+                let result = child.wait_with_output().await;
+                tree.exited();
+                result
             }
             Err(err) => Err(err),
         };
@@ -226,6 +232,7 @@ impl GitCli {
 
         Ok(GitProcess {
             args,
+            tree: ProcessTree::new(&child),
             child,
             stdout: BufReader::new(stdout),
             stderr,
@@ -247,7 +254,10 @@ impl GitCli {
             .env("GIT_LITERAL_PATHSPECS", "1")
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
+            // `ProcessTree` kills the process and its children; this is the
+            // fallback if it could not.
             .kill_on_drop(true);
+        ProcessTree::prepare(&mut cmd);
         for (key, value) in self.env.iter() {
             match value {
                 Some(value) => cmd.env(key, value),
@@ -281,6 +291,9 @@ impl GitCli {
 #[derive(Debug)]
 pub struct GitProcess {
     args: Vec<OsString>,
+    /// Declared before `child`, so the tree is killed before the child is
+    /// dropped (Windows needs the parent to find the children).
+    tree: ProcessTree,
     child: Child,
     stdout: BufReader<ChildStdout>,
     stderr: JoinHandle<Vec<u8>>,
@@ -303,6 +316,7 @@ impl GitProcess {
     /// becomes [`GitError::Failed`] with Git's stderr.
     pub async fn finish(mut self) -> Result<(), GitError> {
         let status = self.child.wait().await?;
+        self.tree.exited();
         let stderr = (&mut self.stderr).await.unwrap_or_default();
         if let Some(r) = self.recorder.take() {
             let outcome = if status.success() {

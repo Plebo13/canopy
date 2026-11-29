@@ -20,6 +20,7 @@ mod refs;
 mod repo;
 mod scan;
 mod status;
+mod tree;
 mod version;
 mod worktree;
 

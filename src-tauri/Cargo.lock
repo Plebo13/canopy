@@ -279,6 +279,7 @@ name = "canopy"
 version = "0.1.0"
 dependencies = [
  "log",
+ "rustix",
  "serde",
  "serde_json",
  "tauri",
