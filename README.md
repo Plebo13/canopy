@@ -91,6 +91,7 @@ cargo test
 | `docs/`                   | Design notes and decisions.                      |
 
 Read [docs/architecture.md](docs/architecture.md) for more information.
+Read [docs/roadmap.md](docs/roadmap.md) for the planned features and known bugs.
 
 ## Contribute
 
