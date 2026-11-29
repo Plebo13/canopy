@@ -12,6 +12,7 @@ mod error;
 mod log;
 mod repo;
 mod scan;
+mod status;
 mod version;
 
 pub use cli::{GitCli, GitOutput, GitProcess};
@@ -22,6 +23,10 @@ pub use log::{
 };
 pub use repo::Head;
 pub use scan::find_repositories;
+pub use status::{
+    BranchStatus, ConflictKind, EntryKind, EntryState, MAX_STATUS_ENTRIES, Status, StatusEntry,
+    StatusParser,
+};
 pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
 
 #[cfg(test)]
