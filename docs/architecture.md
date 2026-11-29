@@ -39,6 +39,45 @@ starts `git`:
   future is dropped, so callers can cancel any operation.
 - A failure returns `GitError::Failed` with Git's stderr verbatim.
 
+### Working tree: staging and commits
+
+- The changes view uses `git status --porcelain=v2` (see Status), and
+  `git diff` / `git diff --cached` for one file at a time. An untracked file
+  has no Git diff, so Canopy reads the file and shows it as added lines
+  (binary if it has a NUL byte in the first 8000 bytes, as Git checks).
+- Diffs are read with `--no-color --no-ext-diff --no-textconv` and the
+  prefixes `a/` and `b/`. User settings such as `diff.noprefix` or
+  `diff.external` would change the patch.
+- Whole files: `git add`, `git restore --staged` (`git rm --cached` before
+  the first commit), `git restore --worktree` and `git clean -f` for
+  untracked files. All paths go after `--`, and `GIT_LITERAL_PATHSPECS=1` is
+  set, so a file named `*.txt` is never a pattern.
+- Hunks and lines (`RawPatch`, `src-tauri/src/git/patch.rs`): the UI sends
+  the hunk index, the hunk range it showed and the selected line indexes.
+  The backend reads the diff again as raw bytes, checks that the range is the
+  same, and builds a patch with only the selected changes:
+
+  | Unselected line | Stage (forward) | Unstage, discard (reverse) |
+  | --------------- | --------------- | -------------------------- |
+  | added (`+`)     | left out        | becomes context            |
+  | removed (`-`)   | becomes context | left out                   |
+
+  The patch goes to `git apply --cached` (stage), `--cached --reverse`
+  (unstage) or `--reverse` (discard) on stdin. A different range means the
+  file changed; the user gets a clear message instead of a wrong patch.
+
+- To stage lines of an untracked file, Canopy first runs `git add -N`. If the
+  apply fails, it removes the entry again, so the file stays untracked.
+- Commits use `git commit --file=-` with the message on stdin, so long
+  messages and messages that start with `-` work. Hooks, `commit.gpgSign`
+  and templates work as in the terminal. Lines that start with `#` stay,
+  because Git does not edit the message.
+- A commit can be cancelled (`cancel_operation`), for example while a slow
+  hook runs. A plain `git commit` does not hold `index.lock` while hooks
+  run, so a cancel leaves no lock behind.
+- One confirmation dialog (`ConfirmDialog.svelte`) is used for all
+  destructive actions. Cancel has the focus.
+
 ### Command layer and mutation journal
 
 - Every change to a repository runs through `Ops::mutate`
