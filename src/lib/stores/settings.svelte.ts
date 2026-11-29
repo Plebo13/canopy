@@ -2,7 +2,14 @@
 
 export type DiffMode = 'inline' | 'split'
 
+export type Theme = 'light' | 'dark' | 'system'
+
+export const THEMES: readonly Theme[] = ['light', 'dark', 'system']
+
 const DIFF_MODE_KEY = 'canopy.diffMode'
+// index.html reads this key too, to set the theme before the first paint.
+const THEME_KEY = 'canopy.theme'
+const DARK_QUERY = '(prefers-color-scheme: dark)'
 
 function loadDiffMode(): DiffMode {
   try {
@@ -12,8 +19,48 @@ function loadDiffMode(): DiffMode {
   }
 }
 
+/** Read the saved theme. Missing, invalid or unreadable values give `system`. */
+export function loadTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    return THEMES.find((theme) => theme === saved) ?? 'system'
+  } catch {
+    return 'system'
+  }
+}
+
+/** Set `data-theme` on the root element to the theme that is shown: light or dark. */
+export function applyTheme(theme: Theme): void {
+  const dark =
+    theme === 'system' ? window.matchMedia?.(DARK_QUERY).matches === true : theme === 'dark'
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+}
+
 class Settings {
+  #theme = $state<Theme>(loadTheme())
   #diffMode = $state<DiffMode>(loadDiffMode())
+
+  get theme(): Theme {
+    return this.#theme
+  }
+
+  set theme(theme: Theme) {
+    this.#theme = theme
+    applyTheme(theme)
+    try {
+      localStorage.setItem(THEME_KEY, theme)
+    } catch {
+      // Storage can be unavailable; the setting then lasts for this session.
+    }
+  }
+
+  /** Apply the theme now and follow OS theme changes while it is `system`. */
+  startThemeSync(): void {
+    applyTheme(this.#theme)
+    window.matchMedia?.(DARK_QUERY).addEventListener('change', () => {
+      if (this.#theme === 'system') applyTheme('system')
+    })
+  }
 
   get diffMode(): DiffMode {
     return this.#diffMode

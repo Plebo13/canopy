@@ -1,6 +1,9 @@
 <script lang="ts">
   import { commandLog } from '../stores/commandLog.svelte'
   import { gitInfo } from '../stores/git.svelte'
+  import { settings, THEMES, type Theme } from '../stores/settings.svelte'
+
+  const themeLabels: Record<Theme, string> = { light: 'Light', dark: 'Dark', system: 'System' }
 
   const shortcut = navigator.userAgent.includes('Mac') ? '⇧⌘L' : 'Ctrl+Shift+L'
 </script>
@@ -13,8 +16,19 @@
   {:else}
     <span>Detecting Git…</span>
   {/if}
+  <div class="theme" role="group" aria-label="Theme">
+    {#each THEMES as theme (theme)}
+      <button
+        class="toggle"
+        aria-pressed={settings.theme === theme}
+        onclick={() => (settings.theme = theme)}
+      >
+        {themeLabels[theme]}
+      </button>
+    {/each}
+  </div>
   <button
-    class="log-toggle"
+    class="toggle"
     aria-pressed={commandLog.open}
     title="Show or hide the command log ({shortcut})"
     onclick={() => (commandLog.open = !commandLog.open)}
@@ -35,8 +49,13 @@
     border-top: 1px solid var(--color-border);
   }
 
-  .log-toggle {
+  .theme {
+    display: flex;
     margin-left: auto;
+    margin-right: var(--space-2);
+  }
+
+  .toggle {
     padding: 0 var(--space-2);
     font: inherit;
     color: inherit;
@@ -46,8 +65,8 @@
     cursor: pointer;
   }
 
-  .log-toggle:hover,
-  .log-toggle[aria-pressed='true'] {
+  .toggle:hover,
+  .toggle[aria-pressed='true'] {
     border-color: var(--color-border);
     color: var(--color-text);
   }
