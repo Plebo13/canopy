@@ -1,6 +1,7 @@
 import { homeDir } from '@tauri-apps/api/path'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import * as api from '../api/repos'
+import { initRepository } from '../api/remote'
 import type { RepoEntry } from '../api/repos'
 import { errorMessage } from '../api/git'
 import { sortEntries } from '../repos'
@@ -63,6 +64,33 @@ class RepoStore {
     } catch (err) {
       this.error = errorMessage(err)
     }
+  }
+
+  /** Asks for a folder, makes a new repository in it and opens it. */
+  async initWithDialog(): Promise<void> {
+    const path = await openDialog({ directory: true, title: 'Folder for the new repository' })
+    if (typeof path !== 'string') return
+    this.clearMessages()
+    try {
+      this.addEntry(await initRepository(path))
+    } catch (err) {
+      this.error = errorMessage(err)
+    }
+  }
+
+  /** Adds the repository at `path` (for example a new worktree) and opens it. */
+  async addAndOpen(path: string): Promise<void> {
+    try {
+      this.addEntry(await api.addRepository(path))
+    } catch (err) {
+      this.error = errorMessage(err)
+    }
+  }
+
+  /** Shows an entry that the backend already put in the list, and opens it. */
+  addEntry(entry: RepoEntry): void {
+    this.entries = [...this.entries.filter((e) => e.path !== entry.path), entry]
+    this.open(entry.path)
   }
 
   /** Asks for a folder and adds every repository below it. */

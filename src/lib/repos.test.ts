@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { RepoEntry } from './api/repos'
-import { headLabel, matchesFilter, shortenPath, sortEntries } from './repos'
+import {
+  cloneFolderName,
+  headLabel,
+  matchesFilter,
+  normalizeSlashes,
+  shortenPath,
+  sortEntries,
+} from './repos'
 
 const entry = (name: string, path: string): RepoEntry => ({
   name,
@@ -46,5 +53,22 @@ describe('headLabel', () => {
   it('shows a branch or a detached commit', () => {
     expect(headLabel({ kind: 'branch', name: 'main' })).toBe('main')
     expect(headLabel({ kind: 'detached', commit: '1a2b3c4' })).toBe('detached at 1a2b3c4')
+  })
+})
+
+describe('normalizeSlashes', () => {
+  it('compares Windows and POSIX forms of a path', () => {
+    expect(normalizeSlashes('C:\\Users\\ana\\repo\\')).toBe('C:/Users/ana/repo')
+    expect(normalizeSlashes('/home/ana/repo/')).toBe('/home/ana/repo')
+  })
+})
+
+describe('cloneFolderName', () => {
+  it('uses the last part of the URL without .git', () => {
+    expect(cloneFolderName('https://example.invalid/team/app.git')).toBe('app')
+    expect(cloneFolderName('git@example.invalid:team/app.git')).toBe('app')
+    expect(cloneFolderName('git@example.invalid:app')).toBe('app')
+    expect(cloneFolderName('/home/ana/src/lib/')).toBe('lib')
+    expect(cloneFolderName('C:\\src\\tool.git')).toBe('tool')
   })
 })

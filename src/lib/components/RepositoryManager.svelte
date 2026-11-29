@@ -1,8 +1,10 @@
 <script lang="ts">
   import { headLabel, matchesFilter, shortenPath } from '../repos'
   import { repos } from '../stores/repos.svelte'
+  import CloneDialog from './CloneDialog.svelte'
 
   let filter = $state('')
+  let cloneDialog: CloneDialog | undefined = $state()
   let list: HTMLUListElement | undefined = $state()
 
   const visible = $derived(repos.sorted.filter((entry) => matchesFilter(entry, filter)))
@@ -33,11 +35,15 @@
   }
 </script>
 
+<CloneDialog bind:this={cloneDialog} />
+
 <section class="manager" aria-labelledby="manager-title">
   <header>
     <h1 id="manager-title">Repositories</h1>
     <div class="actions">
       <button class="primary" onclick={() => repos.addWithDialog()}>Open Repository…</button>
+      <button onclick={() => cloneDialog?.show()}>Clone…</button>
+      <button onclick={() => repos.initWithDialog()}>New Repository…</button>
       {#if repos.scanning}
         <span class="muted" role="status">Scanning…</span>
         <button onclick={() => repos.cancelScan()}>Cancel</button>

@@ -4,11 +4,14 @@
   import RepositoryView from './lib/components/RepositoryView.svelte'
   import CommandLogPane from './lib/components/CommandLogPane.svelte'
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
+  import CredentialDialog from './lib/components/CredentialDialog.svelte'
   import GitProblem from './lib/components/GitProblem.svelte'
   import PromptDialog from './lib/components/PromptDialog.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
   import { commandLog } from './lib/stores/commandLog.svelte'
+  import { startProgress } from './lib/progress'
+  import { credentials } from './lib/stores/credentials.svelte'
   import { gitInfo, loadGitInfo } from './lib/stores/git.svelte'
   import { repos } from './lib/stores/repos.svelte'
   import { panelId } from './lib/tabs'
@@ -21,9 +24,15 @@
   onMount(() => {
     // Listen first, so the commands of the first load are in the log.
     const stop = commandLog.start()
+    const stopPrompts = credentials.start()
+    const stopProgress = startProgress()
     loadGitInfo()
     repos.init()
-    return () => void stop.then((unlisten) => unlisten())
+    return () => {
+      void stop.then((unlisten) => unlisten())
+      stopPrompts()
+      stopProgress()
+    }
   })
 
   /**
@@ -77,6 +86,7 @@
 
 <ConfirmDialog />
 <PromptDialog />
+<CredentialDialog />
 
 {#if gitBlocked}
   <GitProblem />

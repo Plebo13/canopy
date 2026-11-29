@@ -32,3 +32,21 @@ export function matchesFilter(entry: RepoEntry, filter: string): boolean {
 export function headLabel(head: Head): string {
   return head.kind === 'branch' ? head.name : `detached at ${head.commit}`
 }
+
+/** A path for comparison: forward slashes, no slash at the end. */
+export function normalizeSlashes(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+/**
+ * The folder name `git clone` would use for `url`: the last path part
+ * without `.git`. For example `https://host/team/app.git` gives `app`.
+ */
+export function cloneFolderName(url: string): string {
+  const trimmed = url
+    .trim()
+    .replace(/[\\/]+$/, '')
+    .replace(/\.git$/, '')
+  const last = trimmed.split(/[\\/:]/).pop() ?? ''
+  return last.replace(/\.git$/, '')
+}
