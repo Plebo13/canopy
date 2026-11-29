@@ -34,6 +34,10 @@ Canopy can do these things now:
   commit from the history.
 - Stash changes, and apply, pop and drop stashes.
 - Create, open and remove worktrees.
+- Show the history of one file, also across renames.
+- Show the blame of a file: the commit, author and date of each line.
+- Resolve merge, cherry-pick and revert conflicts in a 3-way editor. Then
+  continue or abort.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Show the Git setup of a repository: identity, signing, SSH, credential

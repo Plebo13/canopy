@@ -418,6 +418,41 @@ server on `127.0.0.1`. No test reaches the internet.
   confirmation. Canopy counts the files with `git status` first, so the
   check does not depend on the language of Git's messages.
 
+### File history and blame
+
+- File history runs `git log --follow --name-status -z -- <path>` as a
+  paged stream, like the commit history. A `0x01` byte before each commit
+  marks where its fields start. The status after the fields gives the path
+  of the file in that commit, so the diff of each commit uses the right path
+  after a rename.
+- Blame runs `git blame --porcelain`. Git computes the whole blame before it
+  prints the porcelain output, so paging would not show lines sooner. Canopy
+  reads at most 100,000 lines and stops Git after that. Each commit is sent
+  once; lines refer to it by index. `blame.ignoreRevsFile` applies.
+
+### Conflict editor
+
+- `conflict_file` reads the three versions from the index stages
+  (`git ls-files --unmerged`, then `git cat-file blob`) and the working file.
+  Text is sent with LF line ends; `crlf` says that the working file uses
+  CRLF, and saving converts back.
+- The editor parses the conflict markers in the working file
+  (`src/lib/conflicts.ts`), so `merge.conflictStyle` (`merge`, `diff3`,
+  `zdiff3`), merge drivers and `rerere` results stay as Git wrote them.
+  Markers that do not form a complete block stay text.
+- Saving writes the file through the command layer (operation `resolve`);
+  "mark resolved" also runs `git add`. Staging a file with markers asks
+  first.
+- A whole side: `git checkout --ours|--theirs` and `git add`. If that side
+  deleted the file, `git rm`. Binary, non-UTF-8 and files over 5 MB offer
+  only this.
+- Continue runs `git merge|cherry-pick|revert --continue` with
+  `GIT_EDITOR=true`, so Git uses its prepared message without an editor.
+  To change the message, commit from the commit editor. Nothing in the
+  editor depends on the operation, so a rebase can use it later.
+- When stderr is empty, a failed command shows stdout (for example
+  "nothing to commit" from `git revert --continue`).
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a
