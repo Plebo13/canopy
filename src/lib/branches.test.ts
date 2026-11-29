@@ -50,7 +50,30 @@ describe('buildRows', () => {
       'rref:refs/remotes/origin/feature/login',
       'remote:fork',
       'section:tags',
+      'section:stashes',
     ])
+  })
+
+  it('lists stashes, and worktrees only when there is more than the main one', () => {
+    const stash = { index: 0, commit: 's1', time: 0, message: 'On main: wip' }
+    const tree = (path: string, main: boolean) => ({
+      path,
+      main,
+      head: 'c1',
+      branch: main ? 'main' : 'x',
+      bare: false,
+      locked: null,
+      prunable: null,
+    })
+    const one = buildRows(refs, '', new Set(), { stashes: [stash], worktrees: [tree('/r', true)] })
+    expect(keys(one)).toContain('stash:s1')
+    expect(keys(one)).not.toContain('section:worktrees')
+
+    const two = buildRows(refs, '', new Set(), {
+      stashes: [],
+      worktrees: [tree('/r', true), tree('/r-x', false)],
+    })
+    expect(keys(two).slice(-3)).toEqual(['section:worktrees', 'worktree:/r', 'worktree:/r-x'])
   })
 
   it('filters by name, ignores case and opens every list', () => {
@@ -62,6 +85,7 @@ describe('buildRows', () => {
       'remote:origin',
       'rref:refs/remotes/origin/feature/login',
       'section:tags',
+      'section:stashes',
     ])
   })
 
@@ -72,7 +96,7 @@ describe('buildRows', () => {
 
   it('caps long lists with a row that counts the rest', () => {
     const many = { ...refs, branches: Array.from({ length: 5 }, (_, i) => local(`b${i}`)) }
-    const rows = buildRows(many, '', new Set(), 3)
+    const rows = buildRows(many, '', new Set(), undefined, 3)
     const more = rows.find((r) => r.kind === 'more')
     expect(more).toMatchObject({ key: 'more:branches', hidden: 2 })
   })

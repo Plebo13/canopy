@@ -40,6 +40,7 @@ function mockBackend(unmerged: number) {
     const a = (args ?? {}) as Record<string, unknown>
     calls.push({ cmd, args: a })
     if (cmd === 'refs') return refs
+    if (cmd === 'stash_list' || cmd === 'worktrees') return []
     if (cmd === 'delete_branch' && !a.force && unmerged > 0) {
       throw { message: 'not merged', code: 'notMerged', commits: unmerged }
     }

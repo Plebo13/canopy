@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import type { RepoEntry } from '../api/repos'
+  import { shortHash } from '../history'
   import { headLabel, shortenPath } from '../repos'
   import { Branches } from '../stores/branches.svelte'
+  import { RepoActions } from '../stores/repoActions.svelte'
   import { Changes } from '../stores/changes.svelte'
   import { History } from '../stores/history.svelte'
   import { repos } from '../stores/repos.svelte'
+  import ActivityBar from './ActivityBar.svelte'
   import ChangesView from './ChangesView.svelte'
+  import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import CommitDetailsPane from './CommitDetailsPane.svelte'
   import CommitList from './CommitList.svelte'
   import DiffView from './DiffView.svelte'
@@ -27,11 +31,134 @@
     void history.checkForChanges()
     void branches.refresh()
   }
-  // A checkout or branch change can move HEAD, change files and the header.
-  branches.onChanged = () => {
+  // svelte-ignore state_referenced_locally
+  const actions = new RepoActions(entry.path)
+  /** After any change: HEAD, refs, files and the header can be different. */
+  function reloadAll() {
     void history.checkForChanges()
     void changes.refresh()
+    void branches.refresh()
     void repos.refresh()
+  }
+  branches.onChanged = reloadAll
+  actions.onChanged = reloadAll
+  actions.onConflicts = () => show('changes')
+  actions.onOpenRepository = (path) => void repos.addAndOpen(path)
+
+  let menu = $state.raw<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null)
+  let closeHandler: (() => void) | null = null
+  const refs = $derived(branches.refs)
+  const busy = $derived(actions.busy || branches.busyLabel !== null)
+  const sequence = $derived(changes.head?.sequence ?? null)
+  const currentBranch = $derived(refs?.head?.kind === 'branch' ? refs.head.name : null)
+  const sequenceNames = { merge: 'merge', cherryPick: 'cherry-pick', revert: 'revert' } as const
+
+  function openMenu(items: MenuItem[], x: number, y: number, label: string) {
+    menu = { items, x, y, label }
+  }
+
+  function closeMenu() {
+    menu = null
+    closeHandler?.()
+    closeHandler = null
+  }
+
+  function below(event: MouseEvent): [number, number] {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    return [rect.left, rect.bottom + 2]
+  }
+
+  /** Lets the user pick a remote from a menu. Resolves `null` if the menu closes. */
+  function pickRemote(names: string[], x: number, y: number): Promise<string | null> {
+    return new Promise((resolve) => {
+      let done = false
+      const finish = (value: string | null) => {
+        if (!done) {
+          done = true
+          resolve(value)
+        }
+      }
+      openMenu(
+        names.map((name) => ({ label: `Push to ${name}`, action: () => finish(name) })),
+        x,
+        y,
+        'Push to which remote?',
+      )
+      // The menu closes before the chosen item runs, so wait one tick.
+      closeHandler = () => queueMicrotask(() => finish(null))
+    })
+  }
+
+  function onPush(event: MouseEvent) {
+    const [x, y] = below(event)
+    void actions.push(refs, (names) => pickRemote(names, x, y))
+  }
+
+  function moreMenu(event: MouseEvent) {
+    const [x, y] = below(event)
+    const remotes = refs?.remotes.filter((r) => r.fetchUrls.length > 0) ?? []
+    openMenu(
+      [
+        ...remotes.map((r) => ({
+          label: `Fetch from ${r.name}`,
+          action: () => actions.fetch(r.name),
+          disabled: busy,
+        })),
+        {
+          label: 'Force push (with lease)…',
+          action: () => actions.forcePush(refs),
+          disabled: busy || !currentBranch,
+          danger: true,
+        },
+        { label: 'Stash changes…', action: () => actions.stash(), disabled: busy },
+      ],
+      x,
+      y,
+      'More remote actions',
+    )
+  }
+
+  /** The menu of a commit in the history. */
+  function commitMenu(index: number, x: number, y: number) {
+    const commit = history.commits[index]
+    if (!commit) return
+    const short = shortHash(commit.hash)
+    const isHead = commit.hash === refs?.headCommit
+    const target = currentBranch ?? 'HEAD'
+    const resets = (['soft', 'mixed', 'hard'] as const).map((mode) => ({
+      label: `Reset ${target} to here (${mode})…`,
+      action: () => actions.reset(commit.hash, mode, target),
+      disabled: busy || isHead,
+      danger: mode === 'hard',
+    }))
+    openMenu(
+      [
+        {
+          label: 'Check out this commit (detached)',
+          action: () => branches.checkoutCommit(commit.hash),
+          disabled: busy || isHead,
+        },
+        {
+          label: 'New branch here…',
+          action: () => branches.create({ ref: commit.hash, label: short }),
+          disabled: busy,
+        },
+        {
+          label: `Cherry-pick onto ${target}`,
+          action: () => actions.cherryPick(commit.hash),
+          disabled: busy || isHead,
+        },
+        { label: 'Revert this commit', action: () => actions.revert(commit.hash), disabled: busy },
+        ...resets,
+        {
+          label: 'Copy commit hash',
+          action: () => void navigator.clipboard.writeText(commit.hash),
+        },
+      ],
+      x,
+      y,
+      `Actions for commit ${short}`,
+    )
   }
   let loaded = false
   let changesLoaded = false
@@ -144,9 +271,54 @@
       >
         Reload
       </button>
+      <div class="remote-actions" role="group" aria-label="Remote">
+        <button
+          class="reload"
+          disabled={busy}
+          onclick={() => actions.fetch()}
+          title="Fetch from all remotes"
+        >
+          Fetch
+        </button>
+        <button
+          class="reload"
+          disabled={busy}
+          onclick={() => actions.pull()}
+          title="Pull into the current branch"
+        >
+          Pull
+        </button>
+        <button class="reload" disabled={busy} onclick={onPush} title="Push the current branch">
+          Push
+        </button>
+        <button
+          class="reload"
+          aria-label="More remote actions"
+          aria-haspopup="menu"
+          onclick={moreMenu}
+        >
+          ▾
+        </button>
+      </div>
       <button class="reload" onclick={() => setup?.show()}>Git setup</button>
     {/if}
   </header>
+
+  {#if entry.status.kind === 'ok'}
+    <ActivityBar {actions} />
+    {#if sequence}
+      <div class="sequence" role="status">
+        <span>
+          The {sequenceNames[sequence]} stopped on conflicts. Resolve the files in Changes, stage them
+          and commit. Or abort the {sequenceNames[sequence]}.
+        </span>
+        <button class="reload" onclick={() => show('changes')}>Show changes</button>
+        <button class="reload" disabled={busy} onclick={() => actions.abort(sequence)}>
+          Abort {sequenceNames[sequence]}
+        </button>
+      </div>
+    {/if}
+  {/if}
 
   {#if entry.status.kind === 'ok'}
     <GitSetupDialog bind:this={setup} repo={entry.path} name={entry.name} />
@@ -158,7 +330,15 @@
     <p class="warning">{entry.status.message}</p>
   {:else}
     <div class="body">
-      <div class="side"><Sidebar bind:this={sidebar} {branches} onshowcommit={showCommit} /></div>
+      <div class="side">
+        <Sidebar
+          bind:this={sidebar}
+          {branches}
+          {actions}
+          repo={entry.path}
+          onshowcommit={showCommit}
+        />
+      </div>
       <div class="main">
         {#if mode === 'changes'}
           <div class="changes-mode"><ChangesView {changes} /></div>
@@ -167,7 +347,9 @@
             <p class="warning" role="alert">{history.error}</p>
           {/if}
           <div class="split">
-            <div class="list"><CommitList {history} label="History of {entry.name}" /></div>
+            <div class="list">
+              <CommitList {history} label="History of {entry.name}" oncontextmenu={commitMenu} />
+            </div>
             <div class="pane">
               <div class="details"><CommitDetailsPane {history} /></div>
               <div class="diff">
@@ -182,6 +364,9 @@
         {/if}
       </div>
     </div>
+  {/if}
+  {#if menu}
+    <ContextMenu items={menu.items} x={menu.x} y={menu.y} label={menu.label} onclose={closeMenu} />
   {/if}
 </section>
 
@@ -229,6 +414,26 @@
     border: 1px solid var(--color-border);
     border-radius: 6px;
     cursor: pointer;
+  }
+
+  .remote-actions {
+    display: flex;
+    gap: 2px;
+  }
+
+  .sequence {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+    border-left: 3px solid var(--color-ref-tag);
+  }
+
+  .sequence span {
+    flex: 1;
   }
 
   .modes {

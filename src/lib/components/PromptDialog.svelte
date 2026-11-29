@@ -62,7 +62,11 @@
         <button type="button" disabled={prompt.running} onclick={() => prompt.cancel()}>
           Cancel
         </button>
-        <button class="primary" type="submit" disabled={prompt.running || value.trim() === ''}>
+        <button
+          class="primary"
+          type="submit"
+          disabled={prompt.running || (!p.allowEmpty && value.trim() === '')}
+        >
           {p.confirmLabel}
         </button>
       </div>

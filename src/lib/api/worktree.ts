@@ -83,6 +83,8 @@ export interface HeadInfo {
   /** Remote branches that contain HEAD. */
   pushedTo: string[]
   merging: boolean
+  /** A merge, cherry-pick or revert that stopped on conflicts. */
+  sequence: 'merge' | 'cherryPick' | 'revert' | null
 }
 
 export const repoPath = (entry: StatusEntry): RepoPath => ({

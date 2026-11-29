@@ -1,9 +1,11 @@
 import * as api from '../api/branches'
 import type { LocalBranch, Refs, RemoteBranch, Tag } from '../api/branches'
 import { errorCode, errorMessage } from '../api/git'
+import * as ops from '../api/operations'
 import {
   buildRows,
   DEFAULT_COLLAPSED,
+  type Extras,
   isParent,
   remoteCheckout,
   type ParentRow,
@@ -33,7 +35,8 @@ export class Branches {
   collapsed = $state.raw<ReadonlySet<string>>(keySet(DEFAULT_COLLAPSED))
   focusedKey = $state<string | null>(null)
 
-  rows = $derived(this.refs ? buildRows(this.refs, this.filter, this.collapsed) : [])
+  extras = $state.raw<Extras>({ stashes: [], worktrees: [] })
+  rows = $derived(this.refs ? buildRows(this.refs, this.filter, this.collapsed, this.extras) : [])
   focused = $derived(this.rows.find((r) => r.key === this.focusedKey) ?? null)
   detached = $derived(this.refs?.head?.kind === 'detached')
 
@@ -51,7 +54,13 @@ export class Branches {
     if (this.loading) return
     this.loading = true
     try {
-      this.refs = await api.getRefs(this.repo)
+      const [refs, stashes, worktrees] = await Promise.all([
+        api.getRefs(this.repo),
+        ops.stashList(this.repo),
+        ops.listWorktrees(this.repo),
+      ])
+      this.refs = refs
+      this.extras = { stashes, worktrees }
       if (this.error?.title === READ_ERROR) this.error = null
     } catch (err) {
       this.error = { title: READ_ERROR, message: errorMessage(err) }
@@ -120,6 +129,13 @@ export class Branches {
   async checkoutTag(tag: Tag): Promise<void> {
     await this.run('Checkout failed', `Checking out ${tag.name}`, (opId) =>
       api.checkoutDetached(this.repo, tag.commit, opId),
+    )
+  }
+
+  /** Checks out a commit with a detached HEAD. */
+  async checkoutCommit(commit: string): Promise<void> {
+    await this.run('Checkout failed', `Checking out ${commit.slice(0, 7)}`, (opId) =>
+      api.checkoutDetached(this.repo, commit, opId),
     )
   }
 

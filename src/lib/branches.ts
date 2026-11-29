@@ -1,6 +1,7 @@
 import type { LocalBranch, Refs, Remote, RemoteBranch, Tag, Upstream } from './api/branches'
+import type { StashEntry, Worktree } from './api/operations'
 
-export type SectionId = 'branches' | 'remotes' | 'tags'
+export type SectionId = 'branches' | 'remotes' | 'tags' | 'stashes' | 'worktrees'
 
 /** One row of the sidebar tree. `level` is the tree depth, starting at 1. */
 export type Row =
@@ -9,6 +10,8 @@ export type Row =
   | { kind: 'remote'; key: string; level: 2; remote: Remote }
   | { kind: 'remoteBranch'; key: string; level: 3; branch: RemoteBranch }
   | { kind: 'tag'; key: string; level: 2; tag: Tag }
+  | { kind: 'stash'; key: string; level: 2; stash: StashEntry }
+  | { kind: 'worktree'; key: string; level: 2; worktree: Worktree }
   /** Rows left out because the list is long. */
   | { kind: 'more'; key: string; level: 2 | 3; hidden: number }
 
@@ -21,6 +24,14 @@ export const MAX_ROWS_PER_LIST = 500
 /** Lists that start collapsed. */
 export const DEFAULT_COLLAPSED = ['section:tags']
 
+/** Stash entries and worktrees, read next to the refs. */
+export interface Extras {
+  stashes: StashEntry[]
+  worktrees: Worktree[]
+}
+
+const NO_EXTRAS: Extras = { stashes: [], worktrees: [] }
+
 export const isParent = (row: Row): row is ParentRow =>
   row.kind === 'section' || row.kind === 'remote'
 
@@ -32,6 +43,7 @@ export function buildRows(
   refs: Refs,
   filter: string,
   collapsed: ReadonlySet<string>,
+  extras: Extras = NO_EXTRAS,
   max = MAX_ROWS_PER_LIST,
 ): Row[] {
   const query = filter.trim().toLowerCase()
@@ -84,6 +96,31 @@ export function buildRows(
   rows.push(section('tags', 'Tags', tags.length))
   if (open('section:tags')) {
     capped(tags, 2, 'tags', (tag) => ({ kind: 'tag', key: `tag:${tag.refname}`, level: 2, tag }))
+  }
+
+  const stashes = extras.stashes.filter((s) => matches(s.message))
+  rows.push(section('stashes', 'Stashes', stashes.length))
+  if (open('section:stashes')) {
+    capped(stashes, 2, 'stashes', (stash) => ({
+      kind: 'stash',
+      key: `stash:${stash.commit}`,
+      level: 2,
+      stash,
+    }))
+  }
+
+  // Only the main worktree: the list says nothing new, so it is left out.
+  if (extras.worktrees.length > 1) {
+    const trees = extras.worktrees.filter((w) => matches(w.path) || matches(w.branch ?? ''))
+    rows.push(section('worktrees', 'Worktrees', trees.length))
+    if (open('section:worktrees')) {
+      capped(trees, 2, 'worktrees', (worktree) => ({
+        kind: 'worktree',
+        key: `worktree:${worktree.path}`,
+        level: 2,
+        worktree,
+      }))
+    }
   }
   return rows
 }
@@ -145,6 +182,8 @@ export function rowCommit(row: Row): string | null {
       return row.branch.commit
     case 'tag':
       return row.tag.commit
+    case 'worktree':
+      return row.worktree.head
     default:
       return null
   }
