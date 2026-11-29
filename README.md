@@ -18,6 +18,13 @@ Canopy can do these things now:
 - Show the commit history of the current branch, with branches and tags.
 - Show the message, author, parents and changed files of a commit.
 - Show the diff of a changed file, inline or side by side.
+- Show every Git command that Canopy runs in the command log
+  (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
+- Show the Git setup of a repository: identity, signing, SSH, credential
+  helpers and hooks, with the file that sets each value.
+
+Canopy does not have accounts or telemetry. It connects only to the remotes
+of your repositories.
 
 | Platform | Status  |
 | -------- | ------- |
@@ -26,6 +33,8 @@ Canopy can do these things now:
 | Linux    | Planned |
 
 ## Installation
+
+Canopy needs Git 2.34 or later on your `PATH`.
 
 No release is available yet. To try Canopy, build it from source.
 Refer to [Development setup](#development-setup).
@@ -37,7 +46,7 @@ Refer to [Development setup](#development-setup).
 - Rust (stable). Install it with [rustup](https://rustup.rs).
 - Node.js 20 or later.
 - pnpm.
-- Git, available on your `PATH`.
+- Git 2.34 or later, available on your `PATH`.
 - The Tauri system dependencies for your platform. Refer to the
   [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
@@ -86,6 +95,7 @@ cargo test
 | Path                      | Content                                          |
 | ------------------------- | ------------------------------------------------ |
 | `src-tauri/src/git/`      | Git layer: the `git` CLI wrapper and Git errors. |
+| `src-tauri/src/git/ops/`  | Command layer: all changes to a repository.      |
 | `src-tauri/src/repos/`    | The saved repository list and open tabs.         |
 | `src-tauri/src/commands/` | Tauri command handlers.                          |
 | `src/`                    | Frontend: Svelte components, state and styles.   |

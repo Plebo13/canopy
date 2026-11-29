@@ -3,6 +3,7 @@
 //! Keep handlers thin: parse input, call the Git layer or the repository
 //! list, map the result. No Git logic belongs here.
 
+pub mod config;
 pub mod git;
 pub mod history;
 pub mod repos;

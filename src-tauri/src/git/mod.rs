@@ -6,21 +6,35 @@
 //!
 //! This module must stay free of UI and Tauri concerns.
 
+mod cancel;
 mod cli;
+mod config;
 mod diff;
 mod error;
 mod log;
+mod observe;
+pub mod ops;
 mod repo;
 mod scan;
+mod status;
+mod version;
 
+pub use cancel::CancelToken;
 pub use cli::{GitCli, GitOutput, GitProcess};
+pub use config::{ConfigEntry, EffectiveConfig, EnvValue, HookFile};
 pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
 pub use error::GitError;
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogStream, RefKind, RefLabel,
 };
+pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
 pub use repo::Head;
 pub use scan::find_repositories;
+pub use status::{
+    BranchStatus, ConflictKind, EntryKind, EntryState, MAX_STATUS_ENTRIES, Status, StatusEntry,
+    StatusParser,
+};
+pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
 
 #[cfg(test)]
 pub(crate) mod test_support;

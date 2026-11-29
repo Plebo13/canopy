@@ -33,10 +33,82 @@ starts `git`:
 
 - Arguments are passed as an array, never as a shell string.
 - `GIT_TERMINAL_PROMPT=0` stops Git from waiting on a prompt the UI cannot
-  answer. Credential handling will need its own design.
+  answer. Prompts go through the askpass bridge instead (see
+  [Credentials](#credentials-for-fetch-pull-push-and-clone)).
 - Calls are async (`tokio::process`). The child process is killed when the
   future is dropped, so callers can cancel any operation.
 - A failure returns `GitError::Failed` with Git's stderr verbatim.
+
+### Command layer and mutation journal
+
+- Every change to a repository runs through `Ops::mutate`
+  (`src-tauri/src/git/ops/`). New operations are functions in that module.
+- Mutations of one repository run one after the other (one lock per
+  repository). Reads never wait for this lock.
+- Before and after the change, `mutate` reads `HEAD` (branch and commit) and
+  all refs under `refs/heads`, `refs/remotes`, `refs/tags` and `refs/stash`.
+  The journal entry stores `HEAD` before and after and only the refs that
+  changed, so it stays small in repositories with many tags.
+- The entry is also written when the operation fails or is cancelled, because
+  a part of the change may have happened.
+- Each operation takes a `CancelToken`. A cancel drops the running future,
+  which kills its Git process.
+- The journal is a JSON Lines file per repository in the app data folder
+  (`journal/<hash>.jsonl`, `src-tauri/src/journal.rs`). It keeps the last
+  1000 entries. It never writes into the repository.
+- The journal is the base for an operation-log undo later. There is no UI
+  for it yet.
+
+### Command log
+
+- `GitCli` reports every process to a `CommandObserver`
+  (`src-tauri/src/git/observe.rs`): arguments, folder, duration, outcome,
+  exit code and the first 64 KiB of stderr. A process that Canopy stops early
+  (cancel, or enough output read) is reported as "stopped".
+- Credentials in URLs are masked before the record leaves the Git layer
+  (`mask_secrets`). For `http` and `https`, a user name without a password is
+  masked too, because tokens are often given as the user name.
+- The app sends each record as the Tauri event `git-command`. The frontend
+  keeps the last 1000 records in memory. Nothing is written to disk.
+- The pane opens with Cmd/Ctrl+Shift+L or the button in the status bar.
+  **Copy** gives a command line that works in POSIX shells and fish.
+
+### Effective-config view
+
+- **Git setup** in the repository header shows the values Git uses in that
+  repository, with scope and source file. It reads
+  `git config --list --show-scope --show-origin -z` once.
+- Only an allow list of keys leaves the backend (`ALLOWED_KEYS` in
+  `src-tauri/src/git/config.rs`): identity, signing, SSH, askpass, hooks,
+  credential helpers, pull/push defaults and include paths. Other values can
+  hold secrets, for example `http.extraHeader`.
+- Values from `includeIf` show the included file as source. For single-value
+  keys the view marks values that a later one replaces.
+- Environment variables that change Git (`GIT_SSH_COMMAND`, `SSH_AUTH_SOCK`,
+  `GIT_AUTHOR_*`, ...) are listed, set or not.
+- Hooks come from `git rev-parse --git-path hooks`, which respects
+  `core.hooksPath`. A hook without the executable bit is marked, because Git
+  does not run it on macOS and Linux.
+
+### Git version
+
+- At start, `git --version` is checked against the minimum, 2.34
+  (`MIN_GIT_VERSION`). A missing or older Git blocks the app with a dialog
+  that shows the found version, its path and install advice.
+- An unknown version format counts as supported, so unusual builds still work.
+
+### Status
+
+- `GitCli::status` runs `git status --porcelain=v2 -z --branch` with
+  `--no-optional-locks` and parses the output record by record
+  (`src-tauri/src/git/status.rs`).
+  `--no-optional-locks` stops status from writing the index, so it never
+  blocks a command that the user runs in a terminal.
+- Untracked files are listed one by one, unless the user set
+  `status.showUntrackedFiles=no`.
+- At most 50,000 entries are read. Git is stopped at the limit.
+- Paths that are not valid UTF-8 keep their exact bytes (`pathBytes`), so
+  they can go back to Git unchanged.
 
 ### Thin command handlers
 
@@ -103,6 +175,118 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   The selected file stays selected when another commit is selected, and the
   last 30 diffs are cached per tab.
 
+### Credentials for fetch, pull, push and clone
+
+Status: decided in phase 0, implemented in phase 4.
+
+Goal: authentication works as in the terminal. Canopy never stores, caches or
+logs a credential.
+
+#### What works without Canopy's help
+
+- **Credential helpers** (`osxkeychain`, Git Credential Manager, `libsecret`,
+  `store`, `cache`, helpers per URL). Git calls them itself. Canopy does not
+  change `credential.*` and never runs `git credential` on its own.
+  Helpers with their own window (for example Git Credential Manager) show it as
+  usual.
+- **SSH agent.** `ssh` finds the agent through `SSH_AUTH_SOCK` or
+  `IdentityAgent` in `ssh_config`. Canopy passes its environment to Git
+  unchanged and never sets `GIT_SSH_COMMAND`, `GIT_SSH` or `-o` options. So
+  `core.sshCommand`, `ssh_config`, `ProxyJump` and agents like 1Password or
+  Secretive work.
+- After a prompt (below) succeeds, Git sends the credential to the configured
+  helper (`credential approve`). Saving is the helper's job, not Canopy's.
+
+#### Prompts: the askpass bridge
+
+Git and `ssh` ask for input through an askpass program when no terminal is
+available. Canopy provides one:
+
+1. For each network operation, the backend creates a one-time token (32 random
+   bytes) and listens on a local socket: a Unix domain socket in a folder with
+   mode `0700` on macOS and Linux, a named pipe with remote clients rejected
+   on Windows. No TCP port is opened.
+2. Git runs with these extra variables:
+   - `GIT_ASKPASS` = the Canopy executable, but only if neither `GIT_ASKPASS`
+     nor `core.askpass` is already set.
+   - `SSH_ASKPASS` = the Canopy executable and `SSH_ASKPASS_REQUIRE=force`,
+     but only if `SSH_ASKPASS` is not already set.
+   - `CANOPY_ASKPASS_ENDPOINT` and `CANOPY_ASKPASS_TOKEN`.
+3. The Canopy executable checks `CANOPY_ASKPASS_ENDPOINT` at the start of
+   `main()`, before Tauri starts. If it is set, it runs as askpass: it sends the
+   token and the prompt text to the socket, prints the answer to stdout and
+   exits. Exit code 1 means "cancelled". No second binary is needed in the
+   bundles.
+4. The backend checks the token and sends the prompt to the UI. The dialog
+   names the repository, the operation (for example "Push to origin") and
+   shows Git's prompt text verbatim.
+5. The dialog kind comes from the prompt text:
+   - `Password`, `passphrase`, `PIN`, `token`: hidden input.
+   - `Username`: plain input.
+   - `(yes/no` (an unknown SSH host key): a confirmation that shows the full
+     text with the fingerprint. The default button is **Cancel**. Canopy never
+     accepts a host key on its own and never sets `StrictHostKeyChecking`.
+   - Anything else: plain input with the full text.
+6. The answer goes back once and is not kept. It never appears in the command
+   log, the journal or the app log. The command log shows only "Git asked:
+   \<prompt\>".
+
+A prompt that gets no answer in 5 minutes is cancelled. Cancelling the
+operation also closes its open prompt.
+
+#### Prompts the UI cannot answer
+
+Some programs ignore askpass and read the terminal, for example
+`pinentry-curses` for GPG, or a custom credential helper. Canopy never gives
+Git a terminal: `stdin` is closed and `GIT_TERMINAL_PROMPT=0` stays set.
+
+- In a packaged app there is no controlling terminal, so such a program fails
+  at once. Canopy shows Git's stderr verbatim, plus a hint when it recognizes
+  the error (for example "terminal prompts disabled", "Permission denied
+  (publickey)", "Host key verification failed", "gpg failed to sign").
+  The hint links to the effective-config view.
+- When `pnpm tauri dev` runs in a terminal, such a program can wait on that
+  terminal. For this case, and for any other hang: when a network operation
+  reports no progress for 60 seconds and no prompt is open, Canopy shows
+  "Git is waiting for input that Canopy cannot show" with **Cancel** and
+  **Keep waiting**.
+- Cancel stops the whole process tree (Git, `ssh`, helpers): a process group
+  on macOS and Linux, a job object on Windows. A test checks that no process
+  is left.
+
+#### Environment of a GUI app
+
+On macOS, an app started from the Finder does not load the shell profile, so
+`PATH` and `SSH_AUTH_SOCK` from `.zshrc` are not there. Canopy does not run the
+login shell to read them (slow and fragile). Instead, the effective-config
+view shows the Git executable, its version and whether `SSH_AUTH_SOCK` is set.
+A setting for the Git executable path follows if users need it.
+
+#### Flatpak
+
+Decided: the Flatpak runs the host's Git, not a bundled Git.
+
+- Git commands run as `flatpak-spawn --host git ...`. The manifest needs
+  `--talk-name=org.freedesktop.Flatpak` and access to the home folder. This
+  removes the sandbox, but credential helpers, `ssh`, hooks and signing on the
+  host work as in the terminal.
+- If the host has no Git, Canopy shows the normal "Git not found" message.
+- `flatpak-spawn --host` does not pass the app's environment. Canopy passes
+  each variable it sets (for example `GIT_LITERAL_PATHSPECS` and the askpass
+  variables) with `--env=`.
+- The host Git cannot start `/app/bin/canopy` as askpass. Canopy writes a
+  small askpass script into `$XDG_RUNTIME_DIR/app/<app-id>/`, a folder that
+  the host and the app share. The script runs
+  `flatpak run --command=canopy <app-id>` with the prompt. The askpass socket
+  is in the same shared folder. Phase 6 checks this on a real Linux desktop.
+
+#### Tests
+
+A test credential helper and a test askpass script in the fixture check that a
+helper answer is used without a prompt, that a prompt reaches the bridge, and
+that a wrong token is rejected. Tests use `file://` remotes or a local HTTP
+server on `127.0.0.1`. No test reaches the internet.
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a
@@ -113,7 +297,10 @@ commit-graph file, the first page of `git log --date-order` takes about
 
 ```
 src-tauri/
-  src/git/        Git layer: CLI wrapper, repo info, folder scan, log (no Tauri imports)
+  src/git/        Git layer: CLI wrapper, status, log, diff, config, command observer (no Tauri imports)
+  src/git/ops/    Command layer: the only place that changes a repository
+  src/journal.rs  Mutation journal files
+  src/command_log.rs  Sends command records to the frontend
   src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)
   src/commands/   Tauri command handlers (thin)
   src/state.rs    State shared by the commands

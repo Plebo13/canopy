@@ -39,6 +39,10 @@ pub enum GitError {
     #[error("the operation was cancelled")]
     Cancelled,
 
+    /// Git printed output that Canopy cannot read.
+    #[error("unexpected Git output: {0}")]
+    UnexpectedOutput(String),
+
     /// Git output was not valid UTF-8 where text was expected.
     #[error("git produced output that is not valid UTF-8")]
     InvalidUtf8(#[from] std::string::FromUtf8Error),

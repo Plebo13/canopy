@@ -1,12 +1,20 @@
 //! Canopy backend: the Git layer, the repository list and the Tauri commands.
 
+pub mod command_log;
 pub mod commands;
 pub mod git;
+pub mod journal;
 pub mod paths;
 pub mod repos;
 pub mod state;
 
+use std::sync::Arc;
+
 use tauri::Manager;
+
+use command_log::EventObserver;
+use git::ops::Ops;
+use journal::FileJournal;
 
 use git::GitCli;
 use repos::RepoList;
@@ -14,6 +22,9 @@ use state::AppState;
 
 /// File name of the saved repository list, in the app data folder.
 const REPO_LIST_FILE: &str = "repositories.json";
+
+/// Folder of the mutation journal, in the app data folder.
+const JOURNAL_DIR: &str = "journal";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -29,11 +40,18 @@ pub fn run() {
             }
             let file = app.path().app_data_dir()?.join(REPO_LIST_FILE);
             let repos = RepoList::load(file)?;
-            app.manage(AppState::new(GitCli::default(), repos));
+            let git =
+                GitCli::default().with_observer(Arc::new(EventObserver::new(app.handle().clone())));
+            let journal = Arc::new(FileJournal::new(
+                app.path().app_data_dir()?.join(JOURNAL_DIR),
+            ));
+            let ops = Ops::new(git.clone(), journal);
+            app.manage(AppState::new(git, ops, repos));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::git::git_version,
+            commands::config::effective_config,
+            commands::git::git_info,
             commands::repos::list_repositories,
             commands::repos::add_repository,
             commands::repos::remove_repository,

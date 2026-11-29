@@ -7,6 +7,7 @@
   import CommitDetailsPane from './CommitDetailsPane.svelte'
   import CommitList from './CommitList.svelte'
   import DiffView from './DiffView.svelte'
+  import GitSetupDialog from './GitSetupDialog.svelte'
 
   let { entry, visible }: { entry: RepoEntry; visible: boolean } = $props()
 
@@ -15,6 +16,7 @@
   // svelte-ignore state_referenced_locally
   const history = new History(entry.path)
   let loaded = false
+  let setup: GitSetupDialog | undefined = $state()
 
   // Load when the tab is first shown; afterwards reload only if HEAD moved.
   $effect(() => {
@@ -47,8 +49,13 @@
       <button class="reload" onclick={() => history.reload()} disabled={history.loading}>
         Reload
       </button>
+      <button class="reload" onclick={() => setup?.show()}>Git setup</button>
     {/if}
   </header>
+
+  {#if entry.status.kind === 'ok'}
+    <GitSetupDialog bind:this={setup} repo={entry.path} name={entry.name} />
+  {/if}
 
   {#if entry.status.kind === 'missing'}
     <p class="warning">The folder no longer exists. It may have been moved or deleted.</p>

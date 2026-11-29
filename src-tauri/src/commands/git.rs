@@ -1,10 +1,11 @@
 use tauri::State;
 
 use super::CommandResult;
+use crate::git::GitInfo;
 use crate::state::AppState;
 
-/// Returns the installed Git version, for example `git version 2.47.0`.
+/// Returns the installed Git version, its path and whether it is supported.
 #[tauri::command]
-pub async fn git_version(state: State<'_, AppState>) -> CommandResult<String> {
-    Ok(state.git.version().await?)
+pub async fn git_info(state: State<'_, AppState>) -> CommandResult<GitInfo> {
+    Ok(state.git.info().await?)
 }
