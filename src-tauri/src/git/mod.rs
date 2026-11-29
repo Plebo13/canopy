@@ -14,10 +14,13 @@ mod error;
 mod log;
 mod observe;
 pub mod ops;
+pub(crate) mod patch;
+pub(crate) mod path;
 mod repo;
 mod scan;
 mod status;
 mod version;
+mod worktree;
 
 pub use cancel::CancelToken;
 pub use cli::{GitCli, GitOutput, GitProcess};
@@ -28,6 +31,8 @@ pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogStream, RefKind, RefLabel,
 };
 pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
+pub use patch::{Direction, HunkRange, HunkSelection, RawPatch};
+pub use path::RepoPath;
 pub use repo::Head;
 pub use scan::find_repositories;
 pub use status::{
@@ -35,6 +40,7 @@ pub use status::{
     StatusParser,
 };
 pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
+pub use worktree::{DiffSide, HeadInfo, untracked_file_diff};
 
 #[cfg(test)]
 pub(crate) mod test_support;

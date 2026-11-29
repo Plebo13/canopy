@@ -3,6 +3,7 @@
   import RepositoryManager from './lib/components/RepositoryManager.svelte'
   import RepositoryView from './lib/components/RepositoryView.svelte'
   import CommandLogPane from './lib/components/CommandLogPane.svelte'
+  import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import GitProblem from './lib/components/GitProblem.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
@@ -72,6 +73,8 @@
   {/if}
   <StatusBar />
 </div>
+
+<ConfirmDialog />
 
 {#if gitBlocked}
   <GitProblem />

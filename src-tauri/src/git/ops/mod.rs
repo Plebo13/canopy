@@ -22,6 +22,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{CancelToken, CommandObserver, CommandRecord, GitCli, GitError};
 
+mod worktree;
+
+pub use worktree::PatchAction;
+
 /// Stores journal entries. Implementations must not fail the operation:
 /// errors are only logged, because the change already happened.
 pub trait Journal: Send + Sync + Debug {
@@ -266,7 +270,7 @@ impl CommandObserver for Collector {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::git::test_support::Fixture;
 

@@ -153,27 +153,39 @@ Acceptance: the fixture tests pass on all three OSes in CI.
 
 ## Phase 2: Working tree
 
-- [ ] Status view with unstaged, staged, untracked and conflicted files.
+- [x] Status view with unstaged, staged, untracked and conflicted files.
       It refreshes on window focus and after each mutation.
-- [ ] Stage and unstage a file (`git add`, `git restore --staged`), also for
+- [x] Stage and unstage a file (`git add`, `git restore --staged`), also for
       several selected files.
-- [ ] Working-tree and index diffs (`git diff`, `git diff --cached`) through
+- [x] Working-tree and index diffs (`git diff`, `git diff --cached`) through
       `PatchParser`.
-- [ ] Stage and unstage a hunk or selected lines. Build the patch from the
-      parsed hunks and apply it with `git apply --cached` (and `--reverse` for
-      unstage). Respect `core.autocrlf` by sending the patch exactly as Git
-      produced it.
-- [ ] Discard a file, a hunk or lines, with confirmation. Untracked files are
-      deleted only after a second confirmation that names them.
-- [ ] Commit editor: subject and body, subject length hint at 50 and 72.
-- [ ] Amend: loads the last message. Warns when the commit is already on the
-      upstream.
-- [ ] A commit that a hook or signing rejects shows the full hook output and
-      stderr, and keeps the message.
+- [x] Stage and unstage a hunk or selected lines with `git apply --cached`
+      (and `--reverse` for unstage). The backend reads the diff again as raw
+      bytes and checks the selection against it, so CRLF files and changed
+      files are safe.
+- [x] Discard a file, a hunk or lines, with confirmation. Untracked files are
+      deleted only after the user checks a box that names them.
+- [x] Commit editor: subject and body, subject length hint at 50 and 72.
+- [x] Amend: loads the last message. Warns when the commit is already on a
+      remote branch.
+- [x] A commit that a hook or signing rejects shows the full hook output and
+      stderr, and keeps the message. A slow commit can be cancelled.
 
 Acceptance: integration tests for line staging (added, removed and mixed lines,
 no newline at end of file, CRLF files), a failing `pre-commit` hook in a custom
 `core.hooksPath`, `commit-msg` hook that changes the message, amend.
+
+Limits (later work):
+
+- The staging diff is inline only. Side by side stays in the history view.
+- The file lists show at most 2000 files each. "Stage all" and "Unstage all"
+  include the rest.
+- Lines of a staged rename cannot be unstaged one by one. Unstage the file.
+- Discarding lines of a file with `core.autocrlf` and CRLF in the working
+  tree can fail, because `git apply` does not convert line endings. Whole
+  files work.
+- Cancel stops Git, but on Windows a hook's child processes keep running.
+  Phase 4 stops the whole process tree.
 
 ## Phase 3: Branches and remotes
 

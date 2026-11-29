@@ -65,6 +65,15 @@ pub fn run() {
             commands::history::head_commit,
             commands::history::commit_details,
             commands::history::commit_file_diff,
+            commands::worktree::status,
+            commands::worktree::worktree_diff,
+            commands::worktree::stage_paths,
+            commands::worktree::unstage_paths,
+            commands::worktree::discard_paths,
+            commands::worktree::apply_selection,
+            commands::worktree::head_info,
+            commands::worktree::commit,
+            commands::worktree::cancel_operation,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");

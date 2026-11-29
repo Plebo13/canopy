@@ -18,6 +18,8 @@ Canopy can do these things now:
 - Show the commit history of the current branch, with branches and tags.
 - Show the message, author, parents and changed files of a commit.
 - Show the diff of a changed file, inline or side by side.
+- Stage and unstage files, hunks and single lines. Discard changes.
+- Commit and amend. Hooks and commit signing work as in the terminal.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Show the Git setup of a repository: identity, signing, SSH, credential

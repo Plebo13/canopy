@@ -35,6 +35,11 @@ pub enum GitError {
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
 
+    /// The UI acted on data that is out of date, for example a diff of a file
+    /// that changed since. The message tells the user what to do.
+    #[error("{0}")]
+    Stale(String),
+
     /// The operation was cancelled by the user.
     #[error("the operation was cancelled")]
     Cancelled,
