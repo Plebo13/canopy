@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::git::ops::Ops;
-use crate::git::{CancelToken, GitCli, LogStream};
+use crate::git::{CancelToken, FileLogStream, GitCli, LogStream};
 use crate::repos::RepoList;
 
 /// At most this many history streams stay open. Opening one more closes the
@@ -13,6 +13,47 @@ use crate::repos::RepoList;
 const MAX_LOG_STREAMS: usize = 32;
 
 pub type SharedLog = Arc<tokio::sync::Mutex<LogStream>>;
+pub type SharedFileLog = Arc<tokio::sync::Mutex<FileLogStream>>;
+
+/// Open streams of one kind by ID. IDs only grow, so the first is the oldest.
+pub struct Streams<T> {
+    items: Mutex<BTreeMap<u64, Arc<tokio::sync::Mutex<T>>>>,
+    next_id: AtomicU64,
+}
+
+impl<T> Default for Streams<T> {
+    fn default() -> Self {
+        Self {
+            items: Mutex::new(BTreeMap::new()),
+            next_id: AtomicU64::new(1),
+        }
+    }
+}
+
+impl<T> Streams<T> {
+    /// Stores a stream and returns its ID. Closes the oldest one when
+    /// [`MAX_LOG_STREAMS`] are open.
+    pub fn insert(&self, stream: T) -> u64 {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
+        while items.len() >= MAX_LOG_STREAMS {
+            items.pop_first();
+        }
+        items.insert(id, Arc::new(tokio::sync::Mutex::new(stream)));
+        id
+    }
+
+    pub fn get(&self, id: u64) -> Option<Arc<tokio::sync::Mutex<T>>> {
+        let items = self.items.lock().unwrap_or_else(|e| e.into_inner());
+        items.get(&id).cloned()
+    }
+
+    /// Closes a stream. Its Git process stops.
+    pub fn remove(&self, id: u64) {
+        let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
+        items.remove(&id);
+    }
+}
 
 pub struct AppState {
     /// For reads. Changes to a repository go through `ops`.
@@ -22,9 +63,10 @@ pub struct AppState {
     pub repos: Mutex<RepoList>,
     /// Cancel flag of the folder scan that is running, if any.
     pub scan: Mutex<Option<Arc<AtomicBool>>>,
-    /// Open history streams by ID. IDs only grow, so the first is the oldest.
-    logs: Mutex<BTreeMap<u64, SharedLog>>,
-    next_log_id: AtomicU64,
+    /// Open history streams.
+    logs: Streams<LogStream>,
+    /// Open file history streams.
+    pub file_logs: Streams<FileLogStream>,
     /// Cancel tokens of running operations, by an ID that the frontend chose.
     operations: Arc<Mutex<HashMap<u64, CancelToken>>>,
 }
@@ -52,8 +94,8 @@ impl AppState {
             ops,
             repos: Mutex::new(repos),
             scan: Mutex::new(None),
-            logs: Mutex::new(BTreeMap::new()),
-            next_log_id: AtomicU64::new(1),
+            logs: Streams::default(),
+            file_logs: Streams::default(),
             operations: Arc::default(),
         }
     }
@@ -83,23 +125,15 @@ impl AppState {
 
     /// Stores a history stream and returns its ID.
     pub fn insert_log(&self, log: LogStream) -> u64 {
-        let id = self.next_log_id.fetch_add(1, Ordering::Relaxed);
-        let mut logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
-        while logs.len() >= MAX_LOG_STREAMS {
-            logs.pop_first();
-        }
-        logs.insert(id, Arc::new(tokio::sync::Mutex::new(log)));
-        id
+        self.logs.insert(log)
     }
 
     pub fn log(&self, id: u64) -> Option<SharedLog> {
-        let logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
-        logs.get(&id).cloned()
+        self.logs.get(id)
     }
 
     /// Closes a history stream. Its Git process stops.
     pub fn remove_log(&self, id: u64) {
-        let mut logs = self.logs.lock().unwrap_or_else(|e| e.into_inner());
-        logs.remove(&id);
+        self.logs.remove(id);
     }
 }

@@ -111,6 +111,14 @@ pub fn run() {
             commands::operations::add_worktree,
             commands::operations::remove_worktree,
             commands::operations::prune_worktrees,
+            commands::files::file_log_open,
+            commands::files::file_log_next,
+            commands::files::file_log_close,
+            commands::files::blame,
+            commands::files::conflict_file,
+            commands::files::save_resolution,
+            commands::files::resolve_side,
+            commands::files::continue_sequence,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");

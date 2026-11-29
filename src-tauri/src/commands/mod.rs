@@ -5,6 +5,7 @@
 
 pub mod branches;
 pub mod config;
+pub mod files;
 pub mod git;
 pub mod history;
 pub mod operations;
