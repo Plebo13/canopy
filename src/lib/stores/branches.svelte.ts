@@ -14,6 +14,8 @@ import { cancelOperation, newOpId } from '../api/worktree'
 import { confirm } from './confirm.svelte'
 import { prompt } from './prompt.svelte'
 
+const READ_ERROR = 'Could not read the branches'
+
 export interface BranchError {
   title: string
   message: string
@@ -50,8 +52,9 @@ export class Branches {
     this.loading = true
     try {
       this.refs = await api.getRefs(this.repo)
+      if (this.error?.title === READ_ERROR) this.error = null
     } catch (err) {
-      this.error = { title: 'Could not read the branches', message: errorMessage(err) }
+      this.error = { title: READ_ERROR, message: errorMessage(err) }
     } finally {
       this.loading = false
     }
