@@ -201,6 +201,85 @@ impl GitCli {
         }
     }
 
+    /// Like [`run`](Self::run), but reads stderr while Git runs and calls
+    /// `on_progress` with each progress line, for example
+    /// `Receiving objects:  45% (450/1000)`. Pass `--progress` in `args`.
+    ///
+    /// Progress lines end with `\r` and overwrite each other in a terminal.
+    /// The stderr kept for errors and the command log keeps only the last
+    /// state of such a line, as a terminal would show it.
+    pub async fn run_with_progress<I, S>(
+        &self,
+        cwd: Option<&Path>,
+        args: I,
+        mut on_progress: impl FnMut(&str) + Send,
+    ) -> Result<GitOutput, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let args = collect_args(args);
+        let recorder = self.recorder(cwd, &args);
+        let mut cmd = self.command(cwd, &args);
+        cmd.stdout(Stdio::piped());
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(source) => {
+                let err = self.spawn_error(source);
+                if let Some(r) = recorder {
+                    r.finish(Outcome::NotStarted, None, err.to_string().as_bytes());
+                }
+                return Err(err);
+            }
+        };
+        let mut tree = ProcessTree::new(&child);
+        let mut stdout = child.stdout.take().expect("stdout is piped");
+        let mut stderr = child.stderr.take().expect("stderr is piped");
+
+        let read_stdout = async {
+            let mut buf = Vec::new();
+            stdout.read_to_end(&mut buf).await.map(|_| buf)
+        };
+        let read_stderr = async {
+            let mut screen = Screen::default();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stderr.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => screen.write(&chunk[..n], &mut on_progress),
+                }
+            }
+            screen.finish()
+        };
+        let (stdout, stderr) = tokio::join!(read_stdout, read_stderr);
+        let status = child.wait().await;
+        tree.exited();
+
+        let (status, stdout) = match (status, stdout) {
+            (Ok(status), Ok(stdout)) => (status, stdout),
+            (Err(source), _) | (_, Err(source)) => {
+                let err = GitError::Io(source);
+                if let Some(r) = recorder {
+                    r.finish(Outcome::Failed, None, &stderr);
+                }
+                return Err(err);
+            }
+        };
+        if let Some(r) = recorder {
+            let outcome = if status.success() {
+                Outcome::Ok
+            } else {
+                Outcome::Failed
+            };
+            r.finish(outcome, status.code(), &stderr);
+        }
+        if status.success() {
+            Ok(GitOutput { stdout, stderr })
+        } else {
+            Err(failed(&args, status, &stderr))
+        }
+    }
+
     /// Starts `git <args>` with stdout as a pipe, for output that is read
     /// little by little (see [`GitProcess`]).
     pub fn spawn<I, S>(&self, cwd: Option<&Path>, args: I) -> Result<GitProcess, GitError>
@@ -363,6 +442,50 @@ fn failed(args: &[OsString], status: ExitStatus, stderr: &[u8]) -> GitError {
         status: status.to_string(),
         code: status.code(),
         stderr: String::from_utf8_lossy(stderr).trim().to_owned(),
+    }
+}
+
+/// Keeps stderr as a terminal shows it: a line that ends with `\r` is
+/// replaced by the next one.
+#[derive(Debug, Default)]
+struct Screen {
+    done: Vec<u8>,
+    line: Vec<u8>,
+    /// The last line that ended with `\r`.
+    overwritten: Vec<u8>,
+}
+
+impl Screen {
+    fn write(&mut self, bytes: &[u8], on_line: &mut impl FnMut(&str)) {
+        for &b in bytes {
+            match b {
+                b'\r' | b'\n' => {
+                    let text = String::from_utf8_lossy(&self.line);
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        on_line(text);
+                    }
+                    if b == b'\n' {
+                        self.done.append(&mut self.line);
+                        self.done.push(b'\n');
+                        self.overwritten.clear();
+                    } else if !self.line.is_empty() {
+                        self.overwritten = std::mem::take(&mut self.line);
+                    }
+                }
+                _ => self.line.push(b),
+            }
+        }
+    }
+
+    /// The text without the overwritten lines. A `\r` line that was never
+    /// ended with `\n` is kept: it is the last state of the progress.
+    fn finish(mut self) -> Vec<u8> {
+        if self.line.is_empty() {
+            self.line = self.overwritten;
+        }
+        self.done.append(&mut self.line);
+        self.done
     }
 }
 
@@ -539,5 +662,67 @@ mod observer_tests {
     fn finds_the_subcommand_after_global_options() {
         let args = collect_args(["-c", "a=b", "--no-optional-locks", "status", "-z"]);
         assert_eq!(subcommand(&args), "status");
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    use crate::git::test_support::Fixture;
+
+    #[test]
+    fn screen_keeps_the_last_state_of_overwritten_lines() {
+        let mut lines = Vec::new();
+        let mut screen = Screen::default();
+        screen.write(
+            b"Cloning into 'x'...\nReceiving: 10%\rReceiving: 5",
+            &mut |l| lines.push(l.to_owned()),
+        );
+        screen.write(b"0%\rReceiving: 100%, done.\nfatal: no\n", &mut |l| {
+            lines.push(l.to_owned())
+        });
+        assert_eq!(
+            lines,
+            [
+                "Cloning into 'x'...",
+                "Receiving: 10%",
+                "Receiving: 50%",
+                "Receiving: 100%, done.",
+                "fatal: no"
+            ]
+        );
+        assert_eq!(
+            String::from_utf8(screen.finish()).unwrap(),
+            "Cloning into 'x'...\nReceiving: 100%, done.\nfatal: no\n"
+        );
+
+        let mut screen = Screen::default();
+        screen.write(b"a: 1%\ra: 2%\r", &mut |_| {});
+        assert_eq!(screen.finish(), b"a: 2%");
+    }
+
+    #[tokio::test]
+    async fn reports_progress_lines_while_git_runs() {
+        let f = Fixture::with_commit().await;
+        let target = f.home.join("copy");
+        let mut lines = Vec::new();
+        f.cli()
+            .run_with_progress(
+                None,
+                [
+                    OsStr::new("clone"),
+                    OsStr::new("--progress"),
+                    f.repo.as_os_str(),
+                    target.as_os_str(),
+                ],
+                |line| lines.push(line.to_owned()),
+            )
+            .await
+            .unwrap();
+        assert!(
+            lines.iter().any(|l| l.starts_with("Cloning into")),
+            "{lines:?}"
+        );
+        assert!(target.join("README.md").exists());
     }
 }
