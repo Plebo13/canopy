@@ -6,6 +6,7 @@
 //!
 //! This module must stay free of UI and Tauri concerns.
 
+pub mod askpass;
 mod cancel;
 mod cli;
 mod config;
