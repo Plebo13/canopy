@@ -8,6 +8,7 @@
 
 mod cancel;
 mod cli;
+mod config;
 mod diff;
 mod error;
 mod log;
@@ -20,6 +21,7 @@ mod version;
 
 pub use cancel::CancelToken;
 pub use cli::{GitCli, GitOutput, GitProcess};
+pub use config::{ConfigEntry, EffectiveConfig, EnvValue, HookFile};
 pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
 pub use error::GitError;
 pub use log::{

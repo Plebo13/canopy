@@ -50,6 +50,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::config::effective_config,
             commands::git::git_info,
             commands::repos::list_repositories,
             commands::repos::add_repository,

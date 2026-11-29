@@ -73,6 +73,43 @@ starts `git`:
 - The pane opens with Cmd/Ctrl+Shift+L or the button in the status bar.
   **Copy** gives a command line that works in POSIX shells and fish.
 
+### Effective-config view
+
+- **Git setup** in the repository header shows the values Git uses in that
+  repository, with scope and source file. It reads
+  `git config --list --show-scope --show-origin -z` once.
+- Only an allow list of keys leaves the backend (`ALLOWED_KEYS` in
+  `src-tauri/src/git/config.rs`): identity, signing, SSH, askpass, hooks,
+  credential helpers, pull/push defaults and include paths. Other values can
+  hold secrets, for example `http.extraHeader`.
+- Values from `includeIf` show the included file as source. For single-value
+  keys the view marks values that a later one replaces.
+- Environment variables that change Git (`GIT_SSH_COMMAND`, `SSH_AUTH_SOCK`,
+  `GIT_AUTHOR_*`, ...) are listed, set or not.
+- Hooks come from `git rev-parse --git-path hooks`, which respects
+  `core.hooksPath`. A hook without the executable bit is marked, because Git
+  does not run it on macOS and Linux.
+
+### Git version
+
+- At start, `git --version` is checked against the minimum, 2.34
+  (`MIN_GIT_VERSION`). A missing or older Git blocks the app with a dialog
+  that shows the found version, its path and install advice.
+- An unknown version format counts as supported, so unusual builds still work.
+
+### Status
+
+- `GitCli::status` runs `git status --porcelain=v2 -z --branch` with
+  `--no-optional-locks` and parses the output record by record
+  (`src-tauri/src/git/status.rs`).
+  `--no-optional-locks` stops status from writing the index, so it never
+  blocks a command that the user runs in a terminal.
+- Untracked files are listed one by one, unless the user set
+  `status.showUntrackedFiles=no`.
+- At most 50,000 entries are read. Git is stopped at the limit.
+- Paths that are not valid UTF-8 keep their exact bytes (`pathBytes`), so
+  they can go back to Git unchanged.
+
 ### Thin command handlers
 
 Handlers in `commands/` only convert between Tauri and the Git layer.
@@ -260,7 +297,10 @@ commit-graph file, the first page of `git log --date-order` takes about
 
 ```
 src-tauri/
-  src/git/        Git layer: CLI wrapper, repo info, folder scan, log (no Tauri imports)
+  src/git/        Git layer: CLI wrapper, status, log, diff, config, command observer (no Tauri imports)
+  src/git/ops/    Command layer: the only place that changes a repository
+  src/journal.rs  Mutation journal files
+  src/command_log.rs  Sends command records to the frontend
   src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)
   src/commands/   Tauri command handlers (thin)
   src/state.rs    State shared by the commands
