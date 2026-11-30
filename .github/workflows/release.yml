@@ -152,13 +152,26 @@ jobs:
           path: bundles
           merge-multiple: true
 
-      - name: Write checksums
-        working-directory: bundles
-        run: sha256sum * > SHA256SUMS.txt
+      # Linux and Windows bundles sit in sub-folders. Move all files to one
+      # folder, so that the release has no folder names.
+      - name: Collect files and write checksums
+        run: |
+          mkdir release-files
+          # Stop when two bundles have the same file name.
+          find bundles -type f | while read -r file; do
+            if [ -e "release-files/$(basename "$file")" ]; then
+              echo "::error::Duplicate file name: $file"
+              exit 1
+            fi
+            mv "$file" release-files/
+          done
+          cd release-files
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Create draft release
         run: |
-          gh release create "$TAG" bundles/* \
+          gh release create "$TAG" release-files/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --draft \

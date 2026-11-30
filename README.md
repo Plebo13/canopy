@@ -107,7 +107,7 @@ xattr -dr com.apple.quarantine /Applications/Canopy.app
 Install the bundle for your distribution:
 
 - Debian and Ubuntu: `sudo apt install ./Canopy_*.deb`
-- Fedora and openSUSE: `sudo dnf install ./Canopy-*.rpm`
+- Fedora: `sudo dnf install ./Canopy-*.rpm`
 - Other distributions: make the AppImage executable and run it.
 
   ```sh
