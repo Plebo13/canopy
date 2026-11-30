@@ -133,17 +133,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Runs only for a tag. A manual run or a pull request never creates a release.
-  release:
-    name: Draft release
-    if: github.ref_type == 'tag'
+  # Puts all bundles in one folder and writes the checksums. This job runs for
+  # every build, so a dry run tests it too.
+  collect:
+    name: Collect release files
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - name: Download bundles
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -154,7 +149,7 @@ jobs:
 
       # Linux and Windows bundles sit in sub-folders. Move all files to one
       # folder, so that the release has no folder names.
-      - name: Collect files and write checksums
+      - name: Flatten bundles and write checksums
         run: |
           mkdir release-files
           # Stop when two bundles have the same file name.
@@ -168,6 +163,32 @@ jobs:
           cd release-files
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: canopy-release-files
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Runs only for a tag. A manual run or a pull request never creates a release.
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: collect
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: canopy-release-files
+          path: release-files
 
       - name: Create draft release
         run: |
