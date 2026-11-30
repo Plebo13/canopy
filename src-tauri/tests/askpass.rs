@@ -111,3 +111,56 @@ async fn a_credential_helper_answers_without_a_prompt() {
     assert!(out.contains("password=fromhelper\n"), "{out}");
     assert!(prompter.prompts.lock().unwrap().is_empty());
 }
+
+/// In the Flatpak, Git on the host starts the askpass script, which runs
+/// `flatpak run --command=canopy <app-id>`. A fake `flatpak` on `PATH`
+/// checks these arguments and starts the Canopy executable instead. So the
+/// test checks that the prompt and the variables reach the app.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn flatpak_script_passes_prompts_to_the_app() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let exe = env!("CARGO_BIN_EXE_canopy");
+    let bin = tempfile::tempdir().unwrap();
+    let fake = bin.path().join("flatpak");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\n\
+             [ \"$1 $2 $3\" = 'run --command=canopy dev.canopy.app' ] || exit 2\n\
+             shift 3\n\
+             exec '{exe}' \"$@\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let shared = tempfile::tempdir().unwrap();
+    let prompter = Arc::new(TestPrompter::default());
+    let session = Askpass::flatpak(
+        shared.path().to_owned(),
+        "dev.canopy.app",
+        Path::new(exe),
+        prompter.clone(),
+    )
+    .unwrap()
+    .start(
+        Path::new("/repo"),
+        "Fetch from origin",
+        &UserAskpass::default(),
+    )
+    .unwrap();
+    let mut env = session.env().to_vec();
+    let system_path = std::env::var_os("PATH").unwrap();
+    let path = std::iter::once(bin.path().to_owned()).chain(std::env::split_paths(&system_path));
+    env.push(("PATH".into(), std::env::join_paths(path).unwrap()));
+
+    let out = tokio::task::spawn_blocking(move || credential_fill(&env, &[]))
+        .await
+        .unwrap();
+
+    assert!(out.contains("username=ana\n"), "{out}");
+    assert!(out.contains("password=s3cret\n"), "{out}");
+    assert_eq!(prompter.prompts.lock().unwrap().len(), 2);
+}
