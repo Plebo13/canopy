@@ -22,6 +22,14 @@ export function closeTab(tabs: Tabs, path: string): Tabs {
   return { open, active: open[index] ?? open[index - 1] ?? null }
 }
 
+/**
+ * Closes the active tab, as the tab bar's close button does. The repository
+ * manager (`active: null`) is not a closable tab: `tabs` is returned unchanged.
+ */
+export function closeActiveTab(tabs: Tabs): Tabs {
+  return tabs.active === null ? tabs : closeTab(tabs, tabs.active)
+}
+
 /** DOM ID of the tab panel for `path` (`null` = repository manager). */
 export function panelId(path: string | null): string {
   if (path === null) return 'panel-manager'

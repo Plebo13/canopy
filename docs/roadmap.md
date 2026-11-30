@@ -369,8 +369,9 @@ No test reaches the internet: LFS tests use a local remote.
 
 ## Known bugs
 
-- [ ] Cmd+W / Ctrl+W closes the whole window instead of the active tab.
-      A custom app menu is needed.
+- [x] Cmd+W / Ctrl+W closes the whole window instead of the active tab.
+      The app menu sends `menu:close-tab` on macOS. The frontend handles
+      Ctrl+W on Windows and Linux.
 - [ ] History: `select()` with an index out of range does not cancel the
       pending details timer, and it does not clear `detailsError`. An old error
       can stay on screen. (`src/lib/stores/history.svelte.ts`)
