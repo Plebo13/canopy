@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../focus'
   import { credentials } from '../stores/credentials.svelte'
 
   let dialog: HTMLDialogElement | undefined = $state()
@@ -16,7 +17,7 @@
     if (current && current.id !== shownId) {
       shownId = current.id
       value = ''
-      if (!dialog.open) dialog.showModal()
+      if (!dialog.open) openModal(dialog)
       // A host-key question gets Cancel as the focused default.
       queueMicrotask(() => (current.kind === 'confirm' ? cancelButton : input)?.focus())
     } else if (!current && dialog.open) {

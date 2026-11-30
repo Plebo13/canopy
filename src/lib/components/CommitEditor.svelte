@@ -1,22 +1,14 @@
 <script lang="ts">
   import { subjectHint } from '../changes'
   import type { Changes } from '../stores/changes.svelte'
+  import { shortcutLabel } from '../stores/shortcuts.svelte'
 
   let { changes }: { changes: Changes } = $props()
 
   const hint = $derived(subjectHint(changes.subject))
-  const isMac = navigator.userAgent.includes('Mac')
-  const shortcut = isMac ? '⌘↩' : 'Ctrl+Enter'
+  const shortcut = shortcutLabel('commit')
   const stagedCount = $derived(changes.lists.staged.length)
   const idPrefix = `commit-${Math.random().toString(36).slice(2)}-`
-
-  function onKeydown(event: KeyboardEvent) {
-    const mod = isMac ? event.metaKey : event.ctrlKey
-    if (mod && event.key === 'Enter') {
-      event.preventDefault()
-      void changes.commit()
-    }
-  }
 </script>
 
 <form
@@ -38,7 +30,6 @@
     autocomplete="off"
     spellcheck="true"
     bind:value={changes.subject}
-    onkeydown={onKeydown}
     aria-describedby="{idPrefix}hint"
   />
   <span id="{idPrefix}hint" class="length {hint.level}">{hint.text}</span>

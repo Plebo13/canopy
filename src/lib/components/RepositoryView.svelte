@@ -8,6 +8,7 @@
   import { Changes } from '../stores/changes.svelte'
   import { History } from '../stores/history.svelte'
   import { repos } from '../stores/repos.svelte'
+  import { registerShortcuts, shortcutLabel } from '../stores/shortcuts.svelte'
   import ActivityBar from './ActivityBar.svelte'
   import ChangesView from './ChangesView.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
@@ -109,8 +110,10 @@
     })
   }
 
-  function onPush(event: MouseEvent) {
-    const [x, y] = below(event)
+  /** Pushes. With more than one remote, the menu to pick one opens below the Push button. */
+  function onPush() {
+    const rect = pushButton?.getBoundingClientRect()
+    const [x, y] = rect ? [rect.left, rect.bottom + 2] : [0, 0]
     void actions.push(refs, (names) => pickRemote(names, x, y))
   }
 
@@ -184,7 +187,7 @@
   let changesLoaded = false
   let mode = $state<'history' | 'changes'>('history')
   const changeCount = $derived(changes.lists.unstaged.length + changes.lists.staged.length)
-  const isMac = navigator.userAgent.includes('Mac')
+  let pushButton: HTMLButtonElement | undefined = $state()
   let setup: GitSetupDialog | undefined = $state()
   let sidebar: Sidebar | undefined = $state()
 
@@ -232,29 +235,40 @@
     else void history.checkForChanges()
   }
 
-  /**
-   * Cmd/Ctrl+1 shows the history, Cmd/Ctrl+2 the changes, Cmd/Ctrl+Shift+F
-   * moves to the branch filter.
-   */
-  function onKeydown(event: KeyboardEvent) {
+  /** The shortcuts of this repository. Only the tab that is shown has them. */
+  $effect(() => {
     if (!visible || entry.status.kind !== 'ok') return
-    const mod = isMac ? event.metaKey : event.ctrlKey
-    if (!mod || event.altKey) return
-    if (event.shiftKey) {
-      if (event.key.toLowerCase() === 'f') {
-        event.preventDefault()
-        sidebar?.focusFilter()
-      }
-      return
-    }
-    if (event.key === '1' || event.key === '2') {
-      event.preventDefault()
-      show(event.key === '1' ? 'history' : 'changes')
-    }
-  }
+    return registerShortcuts({
+      history: () => show('history'),
+      changes: () => show('changes'),
+      filter: () => sidebar?.focusFilter(),
+      fetch: () => {
+        if (!busy) void actions.fetch()
+      },
+      pull: () => {
+        if (!busy) void actions.pull()
+      },
+      push: () => {
+        if (!busy) onPush()
+      },
+      // These act on the Changes view only, so the key stays free elsewhere.
+      stage: () => {
+        if (mode !== 'changes' || fileView) return false
+        void changes.stage(changes.selectedIn('unstaged'))
+      },
+      unstage: () => {
+        if (mode !== 'changes' || fileView) return false
+        void changes.unstage(changes.selectedIn('staged'))
+      },
+      commit: () => {
+        if (mode !== 'changes' || fileView) return false
+        void changes.commit()
+      },
+    })
+  })
 </script>
 
-<svelte:window onfocus={onWindowFocus} onkeydown={onKeydown} />
+<svelte:window onfocus={onWindowFocus} />
 
 <section class="repo" aria-labelledby="repo-title-{entry.name}">
   <header>
@@ -266,14 +280,14 @@
       <div class="modes" role="group" aria-label="View">
         <button
           aria-pressed={mode === 'history'}
-          title="History ({isMac ? '⌘1' : 'Ctrl+1'})"
+          title="History ({shortcutLabel('history')})"
           onclick={() => show('history')}
         >
           History
         </button>
         <button
           aria-pressed={mode === 'changes'}
-          title="Changes ({isMac ? '⌘2' : 'Ctrl+2'})"
+          title="Changes ({shortcutLabel('changes')})"
           onclick={() => show('changes')}
         >
           Changes{#if changeCount > 0}<span class="badge">{changeCount}</span>{/if}
@@ -297,7 +311,7 @@
           class="reload"
           disabled={busy}
           onclick={() => actions.fetch()}
-          title="Fetch from all remotes"
+          title="Fetch from all remotes ({shortcutLabel('fetch')})"
         >
           Fetch
         </button>
@@ -305,11 +319,17 @@
           class="reload"
           disabled={busy}
           onclick={() => actions.pull()}
-          title="Pull into the current branch"
+          title="Pull into the current branch ({shortcutLabel('pull')})"
         >
           Pull
         </button>
-        <button class="reload" disabled={busy} onclick={onPush} title="Push the current branch">
+        <button
+          bind:this={pushButton}
+          class="reload"
+          disabled={busy}
+          onclick={onPush}
+          title="Push the current branch ({shortcutLabel('push')})"
+        >
           Push
         </button>
         <button
