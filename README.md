@@ -66,7 +66,7 @@ Refer to [Development setup](#development-setup).
 | -------- | ---------------------------------------------------- |
 | macOS    | DMG for Apple Silicon (`aarch64`) and Intel (`x64`). |
 | Windows  | MSI and NSIS installer (`-setup.exe`).               |
-| Linux    | `.deb`, `.rpm` and `.AppImage`.                      |
+| Linux    | `.deb`, `.rpm`, `.AppImage` and `.flatpak` (x86_64). |
 
 The bundles are **not signed**. There is no Apple Developer account and no
 Windows code-signing certificate. macOS and Windows show a warning when you
@@ -114,6 +114,10 @@ Install the bundle for your distribution:
   chmod +x Canopy_*.AppImage
   ./Canopy_*.AppImage
   ```
+
+- Flatpak: install `Canopy-x86_64.flatpak`. The Flatpak runs the Git of your
+  computer, so it has no sandbox. Refer to [flatpak/README.md](flatpak/README.md)
+  for the steps and the permissions.
 
 ## Development setup
 
