@@ -8,6 +8,7 @@ use tokio::process::{Child, ChildStdout, Command};
 use tokio::task::JoinHandle;
 
 use super::GitError;
+use super::flatpak;
 use super::observe::{CommandObserver, Outcome, Recorder};
 use super::tree::ProcessTree;
 
@@ -28,6 +29,9 @@ pub struct GitCli {
     observer: Option<Arc<dyn CommandObserver>>,
     /// Records from this instance are marked as part of a mutation.
     mutation: bool,
+    /// Canopy runs in a Flatpak: Git runs on the host through
+    /// `flatpak-spawn --host` (see [`flatpak`]).
+    on_host: bool,
 }
 
 /// Captured output of a successful Git invocation.
@@ -58,7 +62,15 @@ impl GitCli {
             env: Arc::default(),
             observer: None,
             mutation: false,
+            on_host: false,
         }
+    }
+
+    /// Returns a copy that runs Git on the host of the Flatpak that Canopy
+    /// runs in (see [`flatpak::Flatpak::detect`]).
+    pub fn on_flatpak_host(mut self) -> Self {
+        self.on_host = true;
+        self
     }
 
     /// Returns a copy that reports every Git process to `observer`.
@@ -205,7 +217,13 @@ impl GitCli {
                 stderr: output.stderr,
             })
         } else {
-            Err(failed(&args, output.status, &output.stderr, &output.stdout))
+            Err(exit_error(
+                &args,
+                output.status,
+                &output.stderr,
+                &output.stdout,
+                self.host_program(),
+            ))
         }
     }
 
@@ -284,7 +302,13 @@ impl GitCli {
         if status.success() {
             Ok(GitOutput { stdout, stderr })
         } else {
-            Err(failed(&args, status, &stderr, &stdout))
+            Err(exit_error(
+                &args,
+                status,
+                &stderr,
+                &stdout,
+                self.host_program(),
+            ))
         }
     }
 
@@ -324,22 +348,33 @@ impl GitCli {
             stdout: BufReader::new(stdout),
             stderr,
             recorder,
+            host_program: self.host_program().map(Path::to_owned),
         })
     }
 
-    /// Builds a `git` command with the settings every call needs.
+    /// Builds the command that runs `git <args>`, with the settings every
+    /// call needs. In the Flatpak, this is `flatpak-spawn --host ... git
+    /// <args>`; the command log still shows only `args`.
     fn command(&self, cwd: Option<&Path>, args: &[OsString]) -> Command {
-        let mut cmd = Command::new(&self.program);
-        cmd.args(args)
-            // Never block on an interactive prompt that the UI cannot answer.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            // Inherited values would point Git at a different repository than `cwd`.
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            // Paths from the UI are file names, never patterns like `*` or `:(exclude)`.
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .stdin(Stdio::null())
+        let mut cmd = if self.on_host {
+            let mut cmd = Command::new(flatpak::SPAWN_PROGRAM);
+            cmd.args(flatpak::host_args(&self.program, cwd, self.git_env(), args));
+            cmd
+        } else {
+            let mut cmd = Command::new(&self.program);
+            cmd.args(args);
+            for (key, value) in self.git_env() {
+                match value {
+                    Some(value) => cmd.env(key, value),
+                    None => cmd.env_remove(key),
+                };
+            }
+            if let Some(dir) = cwd {
+                cmd.current_dir(dir);
+            }
+            cmd
+        };
+        cmd.stdin(Stdio::null())
             .stderr(Stdio::piped())
             // `ProcessTree` kills the process and its children. On macOS and
             // Linux this is a fallback. On Windows it stays off: `taskkill /T`
@@ -348,23 +383,45 @@ impl GitCli {
             // a cancelled future drops its parts is not fixed.
             .kill_on_drop(cfg!(unix));
         ProcessTree::prepare(&mut cmd);
-        for (key, value) in self.env.iter() {
-            match value {
-                Some(value) => cmd.env(key, value),
-                None => cmd.env_remove(key),
-            };
-        }
-        if let Some(dir) = cwd {
-            cmd.current_dir(dir);
-        }
         cmd
     }
 
+    /// The environment changes for Git, in order (a later entry wins):
+    /// what Canopy sets for every call, then the entries from
+    /// [`with_env`](Self::with_env) and [`without_env`](Self::without_env).
+    /// `None` removes the variable.
+    fn git_env(&self) -> impl Iterator<Item = (&OsStr, Option<&OsStr>)> {
+        const BASE: [(&str, Option<&str>); 5] = [
+            // Never block on an interactive prompt that the UI cannot answer.
+            ("GIT_TERMINAL_PROMPT", Some("0")),
+            // Inherited values would point Git at a different repository than `cwd`.
+            ("GIT_DIR", None),
+            ("GIT_WORK_TREE", None),
+            ("GIT_INDEX_FILE", None),
+            // Paths from the UI are file names, never patterns like `*` or `:(exclude)`.
+            ("GIT_LITERAL_PATHSPECS", Some("1")),
+        ];
+        BASE.iter()
+            .map(|(key, value)| (OsStr::new(key), value.map(OsStr::new)))
+            .chain(
+                self.env
+                    .iter()
+                    .map(|(key, value)| (key.as_os_str(), value.as_deref())),
+            )
+    }
+
+    /// The Git program on the Flatpak host, or `None` outside a Flatpak.
+    fn host_program(&self) -> Option<&Path> {
+        self.on_host.then_some(self.program.as_path())
+    }
+
     fn spawn_error(&self, source: std::io::Error) -> GitError {
-        GitError::Spawn {
-            program: self.program.clone(),
-            source,
-        }
+        let program = if self.on_host {
+            PathBuf::from(flatpak::SPAWN_PROGRAM)
+        } else {
+            self.program.clone()
+        };
+        GitError::Spawn { program, source }
     }
 
     /// Returns the output of `git --version`, for example `git version 2.47.0`.
@@ -389,6 +446,8 @@ pub struct GitProcess {
     stderr: JoinHandle<Vec<u8>>,
     /// Reports the process when it ends, or as "stopped" when dropped early.
     recorder: Option<Recorder>,
+    /// See [`exit_error`].
+    host_program: Option<PathBuf>,
 }
 
 impl GitProcess {
@@ -419,7 +478,13 @@ impl GitProcess {
         if status.success() {
             Ok(())
         } else {
-            Err(failed(&self.args, status, &stderr, &[]))
+            Err(exit_error(
+                &self.args,
+                status,
+                &stderr,
+                &[],
+                self.host_program.as_deref(),
+            ))
         }
     }
 }
@@ -445,6 +510,29 @@ fn subcommand(args: &[OsString]) -> String {
         }
     }
     String::new()
+}
+
+/// Builds the error for a non-zero exit. `host_program` is the Git program
+/// on the Flatpak host, if Git ran there. A missing Git on the host does not
+/// fail the start of `flatpak-spawn`: `env` on the host exits with 127.
+/// This becomes the same error as a missing Git outside the Flatpak.
+fn exit_error(
+    args: &[OsString],
+    status: ExitStatus,
+    stderr: &[u8],
+    stdout: &[u8],
+    host_program: Option<&Path>,
+) -> GitError {
+    match host_program {
+        Some(program) if status.code() == Some(flatpak::HOST_NOT_FOUND) => GitError::Spawn {
+            program: program.to_owned(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                String::from_utf8_lossy(stderr).trim().to_owned(),
+            ),
+        },
+        _ => failed(args, status, stderr, stdout),
+    }
 }
 
 /// Builds the error for a failed command. Some commands print why they
@@ -604,6 +692,90 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, GitError::Spawn { .. }));
     }
+
+    fn strings<'a>(args: impl Iterator<Item = &'a OsStr>) -> Vec<String> {
+        args.map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn flatpak_runs_git_on_the_host_with_every_variable() {
+        let git = GitCli::default()
+            .on_flatpak_host()
+            .with_env("CANOPY_ASKPASS_TOKEN", "t0k3n")
+            .without_env("GIT_LITERAL_PATHSPECS");
+        let cmd = git.command(
+            Some(Path::new("/home/ana/repo")),
+            &collect_args(["-c", "a=b", "status", "-z", "--", "-file"]),
+        );
+        let cmd = cmd.as_std();
+
+        assert_eq!(cmd.get_program(), "flatpak-spawn");
+        assert_eq!(
+            strings(cmd.get_args()),
+            [
+                "--host",
+                "--watch-bus",
+                "--directory=/home/ana/repo",
+                "--env=GIT_TERMINAL_PROMPT=0",
+                "--unset-env=GIT_DIR",
+                "--unset-env=GIT_WORK_TREE",
+                "--unset-env=GIT_INDEX_FILE",
+                "--unset-env=GIT_LITERAL_PATHSPECS",
+                "--env=CANOPY_ASKPASS_TOKEN=t0k3n",
+                "git",
+                "-c",
+                "a=b",
+                "status",
+                "-z",
+                "--",
+                "-file",
+            ]
+        );
+        // The variables are for Git on the host, not for `flatpak-spawn`.
+        assert_eq!(cmd.get_envs().count(), 0);
+        assert_eq!(cmd.get_current_dir(), None);
+    }
+
+    #[test]
+    fn outside_the_flatpak_git_runs_directly() {
+        let git = GitCli::default().with_env("CANOPY_ASKPASS_TOKEN", "t0k3n");
+        let cmd = git.command(Some(Path::new("/repo")), &collect_args(["status"]));
+        let cmd = cmd.as_std();
+
+        assert_eq!(cmd.get_program(), "git");
+        assert_eq!(strings(cmd.get_args()), ["status"]);
+        assert_eq!(cmd.get_current_dir(), Some(Path::new("/repo")));
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(envs.contains(&(OsStr::new("GIT_LITERAL_PATHSPECS"), Some(OsStr::new("1")))));
+        assert!(envs.contains(&(OsStr::new("GIT_DIR"), None)));
+        assert!(envs.contains(&(
+            OsStr::new("CANOPY_ASKPASS_TOKEN"),
+            Some(OsStr::new("t0k3n"))
+        )));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_git_on_the_flatpak_host_is_a_spawn_error() {
+        use std::os::unix::process::ExitStatusExt;
+        let status = ExitStatus::from_raw(127 << 8);
+        let stderr = b"env: 'git': No such file or directory\n";
+        let args = collect_args(["--version"]);
+
+        match exit_error(&args, status, stderr, &[], Some(Path::new("git"))) {
+            GitError::Spawn { program, source } => {
+                assert_eq!(program, Path::new("git"));
+                assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+                assert!(source.to_string().contains("No such file"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        // Outside the Flatpak, 127 is a normal exit code of Git.
+        assert!(matches!(
+            exit_error(&args, status, stderr, &[], None),
+            GitError::Failed { .. }
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -675,6 +847,19 @@ mod observer_tests {
         let _ = git.version().await;
         let records = collect.0.lock().unwrap();
         assert_eq!(records[0].outcome, Outcome::NotStarted);
+    }
+
+    #[tokio::test]
+    async fn records_the_git_arguments_not_the_flatpak_wrapper() {
+        let collect = Arc::new(Collect::default());
+        let git = GitCli::default()
+            .on_flatpak_host()
+            .with_observer(collect.clone());
+        // Without a Flatpak, `flatpak-spawn` is missing or fails. Either
+        // way, the record shows Git's arguments.
+        let _ = git.run(None, ["--version"]).await;
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records[0].args, ["--version"]);
     }
 
     #[test]

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.canopy.app</id>
+  <name>Canopy</name>
+  <summary>A fast, focused Git client</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="dev.canopy">
+    <name>Canopy contributors</name>
+  </developer>
+  <description>
+    <p>
+      Canopy is a fast and focused Git client. It shows the history, the
+      branches and the changes of your repositories. It stages, commits,
+      fetches, pulls and pushes.
+    </p>
+    <p>
+      Canopy has no accounts and no telemetry. In this Flatpak, Canopy runs the
+      Git of your computer. So your Git setup works as in the terminal:
+      credential helpers, SSH, hooks and commit signing.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.canopy.app.desktop</launchable>
+  <url type="homepage">https://github.com/Plebo13/canopy</url>
+  <url type="bugtracker">https://github.com/Plebo13/canopy/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Canopy
+GenericName=Git Client
+Comment=A fast, focused Git client
+Exec=canopy
+Icon=dev.canopy.app
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=git;version control;vcs;repository;commit;
