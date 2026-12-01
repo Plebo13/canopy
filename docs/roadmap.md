@@ -285,6 +285,8 @@ Limits (later work):
 ## Phase 6: Polish, bugs and release
 
 - [ ] Fix all bugs in the bug list below.
+  - [x] macOS app menu: **File > Close Tab** (`Cmd+W`) sends `menu:close-tab`
+        to the main window. **Close Window** moves to `Cmd+Shift+W`.
 - [x] Theme toggle: light, dark, system. Saved in local storage. The buttons are
       in the status bar. The default is system, and it follows the OS theme.
 - [x] Keyboard shortcuts for all primary actions, listed in a help overlay
@@ -384,9 +386,9 @@ No test reaches the internet: LFS tests use a local remote.
 - [x] Cmd+W / Ctrl+W closes the whole window instead of the active tab.
       The app menu sends `menu:close-tab` on macOS. The frontend handles
       Ctrl+W on Windows and Linux.
-- [ ] History: `select()` with an index out of range does not cancel the
-      pending details timer, and it does not clear `detailsError`. An old error
-      can stay on screen. (`src/lib/stores/history.svelte.ts`)
+- [x] History: `select()` with an index out of range did not cancel the
+      pending details timer, and it did not clear `detailsError`. An old error
+      could stay on screen. Fixed in `src/lib/stores/history.svelte.ts`.
 - [x] History: `checkForChanges()` only compares HEAD. New or moved branches and
       tags do not show until the next reload. Fixed with `ref_fingerprint`.
 - [x] History: an error from `checkForChanges()` stays visible after the next
