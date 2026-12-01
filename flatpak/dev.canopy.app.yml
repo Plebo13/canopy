@@ -1,0 +1,64 @@
+# Flatpak manifest for Canopy. See flatpak/README.md.
+#
+# Build and install on a Linux computer:
+#   flatpak-builder --user --install --force-clean build-dir flatpak/dev.canopy.app.yml
+app-id: dev.canopy.app
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node24
+command: canopy
+
+# Every permission is explained in flatpak/README.md.
+finish-args:
+  # Show windows.
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Canopy starts Git on the host with `flatpak-spawn --host`.
+  - --talk-name=org.freedesktop.Flatpak
+  # The repositories are in the home folder. The path must be the same in the
+  # sandbox and on the host.
+  - --filesystem=home
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node24/bin
+  # The build downloads the crates and the npm packages from the Internet.
+  # The app has no network permission at run time.
+  build-args:
+    - --share=network
+  env:
+    CARGO_HOME: /run/build/canopy/cargo
+    CARGO_TERM_COLOR: never
+
+modules:
+  - name: canopy
+    buildsystem: simple
+    build-commands:
+      # Use the pnpm version that package.json names.
+      - |
+        set -e
+        npm install --global --prefix=/run/build/canopy/tools \
+          "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+        export PATH="/run/build/canopy/tools/bin:$PATH"
+        pnpm install --frozen-lockfile --store-dir=/run/build/canopy/pnpm-store
+        # `pnpm build` (the frontend) runs as `beforeBuildCommand`.
+        pnpm tauri build --no-bundle -- --locked
+      - install -Dm755 src-tauri/target/release/canopy /app/bin/canopy
+      - install -Dm644 flatpak/dev.canopy.app.desktop /app/share/applications/dev.canopy.app.desktop
+      - install -Dm644 flatpak/dev.canopy.app.metainfo.xml /app/share/metainfo/dev.canopy.app.metainfo.xml
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/dev.canopy.app.png
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/dev.canopy.app.png
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - .flatpak-builder
+          - build-dir
+          - node_modules
+          - dist
+          - target

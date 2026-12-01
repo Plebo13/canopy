@@ -423,8 +423,9 @@ What was checked:
   code 127, the command log, the script, and the folder modes.
 - An integration test runs real Git with the script and a fake `flatpak`
   program that starts the Canopy executable. The prompts reach the UI side.
-- Not checked: a real Flatpak on a Linux desktop. Do this with the Flatpak
-  manifest of the release workflow.
+- Not checked: a real Flatpak on a Linux desktop. The manifest is in
+  `flatpak/`. The release workflow builds the bundle. The checklist for the
+  board is in `flatpak/README.md`.
 
 Limits:
 

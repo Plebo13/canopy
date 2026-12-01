@@ -299,9 +299,11 @@ Limits (later work):
       a draft release. A manual run or a pull request is a dry run with
       workflow artifacts. Bundles are unsigned (see the decisions).
       macOS has one DMG per architecture, not a universal DMG.
-- [ ] Flatpak: Git runs on the host with `flatpak-spawn --host`, and the
-      askpass bridge works through the shared runtime folder (see
-      [architecture.md](architecture.md#flatpak)).
+- [ ] Flatpak manifest and bundle: `flatpak/` has the manifest, the desktop
+      file, the metainfo file and a checklist for the board. The release
+      workflow and its dry run build `Canopy-x86_64.flatpak`. Not on Flathub
+      (see the decisions). The board still has to run the checklist on a
+      Linux desktop.
 
 Acceptance: the release workflow builds all bundles in a dry run on a branch.
 
