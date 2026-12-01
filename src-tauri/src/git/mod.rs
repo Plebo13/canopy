@@ -34,7 +34,9 @@ pub use blame::{Blame, BlameCommit, BlameLine, MAX_BLAME_LINES};
 pub use cancel::CancelToken;
 pub use cli::{GitCli, GitOutput, GitProcess};
 pub use config::{ConfigEntry, EffectiveConfig, EnvValue, HookFile};
-pub use conflict::{ConflictFile, MAX_CONFLICT_BYTES};
+pub use conflict::{
+    ConflictFile, ConflictSide, ConflictSides, MAX_CONFLICT_BYTES, SideChange, SideCommit,
+};
 pub use diff::{DiffLine, FileDiff, Hunk, LineKind, MAX_DIFF_LINES, PatchParser};
 pub use error::GitError;
 pub use file_log::{FileCommit, FileLogPage, FileLogStream};

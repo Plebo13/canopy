@@ -128,6 +128,7 @@ pub fn run() {
             commands::files::file_log_close,
             commands::files::blame,
             commands::files::conflict_file,
+            commands::files::conflict_sides,
             commands::files::save_resolution,
             commands::files::resolve_side,
             commands::files::continue_sequence,
