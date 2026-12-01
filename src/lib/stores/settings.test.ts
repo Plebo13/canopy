@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyTheme, loadTheme, settings } from './settings.svelte'
 
+const { setTheme, getCurrentWindow } = vi.hoisted(() => {
+  const setTheme = vi.fn()
+  const getCurrentWindow = vi.fn((): { setTheme: () => Promise<void> } => ({ setTheme }))
+  return { setTheme, getCurrentWindow }
+})
+
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow }))
+
 const KEY = 'canopy.theme'
 
 function mockSystemDark(dark: boolean) {
@@ -24,6 +32,8 @@ describe('theme setting', () => {
   beforeEach(() => {
     localStorage.clear()
     delete document.documentElement.dataset.theme
+    setTheme.mockReset().mockResolvedValue(undefined)
+    getCurrentWindow.mockClear()
   })
 
   afterEach(() => {
@@ -72,5 +82,65 @@ describe('theme setting', () => {
   it('applies a fixed theme without the OS query', () => {
     applyTheme('dark')
     expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('sets the native window theme for each choice', () => {
+    mockSystemDark(true)
+    settings.theme = 'light'
+    expect(setTheme).toHaveBeenLastCalledWith('light')
+    settings.theme = 'dark'
+    expect(setTheme).toHaveBeenLastCalledWith('dark')
+    settings.theme = 'system'
+    expect(setTheme).toHaveBeenLastCalledWith(null)
+    settings.theme = 'light'
+    settings.theme = 'system'
+    expect(setTheme).toHaveBeenLastCalledWith(null)
+    expect(setTheme).toHaveBeenCalledTimes(5)
+  })
+
+  it('sets the native window theme at start', () => {
+    mockSystemDark(false)
+    settings.theme = 'dark'
+    setTheme.mockClear()
+    settings.startThemeSync()
+    expect(setTheme).toHaveBeenCalledExactlyOnceWith('dark')
+  })
+
+  it('does not set the native window theme on an OS change', () => {
+    const os = mockSystemDark(true)
+    settings.theme = 'system'
+    settings.startThemeSync()
+    setTheme.mockClear()
+    os.set(false)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(setTheme).not.toHaveBeenCalled()
+  })
+
+  it('ignores a rejected setTheme', () => {
+    mockSystemDark(false)
+    const rejected = Promise.reject(new Error('not allowed'))
+    const then = vi.spyOn(rejected, 'then')
+    // A plain function: vi.fn() would attach its own handler to the promise.
+    getCurrentWindow.mockReturnValueOnce({ setTheme: () => rejected })
+    settings.theme = 'dark'
+    // A handler is attached, so the rejection is not reported as unhandled.
+    expect(then).toHaveBeenCalled()
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem(KEY)).toBe('dark')
+  })
+
+  it('ignores a throwing setTheme or missing native window', () => {
+    mockSystemDark(false)
+    setTheme.mockImplementation(() => {
+      throw new Error('no window')
+    })
+    settings.theme = 'dark'
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    getCurrentWindow.mockImplementationOnce(() => {
+      throw new Error('no Tauri')
+    })
+    settings.theme = 'light'
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(localStorage.getItem(KEY)).toBe('light')
   })
 })
