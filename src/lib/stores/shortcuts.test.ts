@@ -64,6 +64,50 @@ describe('handleKeydown', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('runs only the help keys while only the help overlay is open', () => {
+    document.body.innerHTML = '<dialog id="shortcut-help" open></dialog>'
+    const open = vi.fn()
+    const push = vi.fn()
+    const help = vi.fn()
+    const stop = registerShortcuts({ 'open-repository': open, push, help })
+    press('o')
+    press('P', { shift: true })
+    const event = press('/')
+    stop()
+    expect(open).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(help).toHaveBeenCalledOnce()
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('does not open the help over another dialog', () => {
+    document.body.innerHTML = '<dialog open></dialog>'
+    const help = vi.fn()
+    const stop = registerShortcuts({ help })
+    press('/')
+    handleKeydown(new KeyboardEvent('keydown', { key: '?', shiftKey: true }))
+    stop()
+    expect(help).not.toHaveBeenCalled()
+  })
+
+  it('runs nothing while the help is open with another dialog', () => {
+    document.body.innerHTML = '<dialog id="shortcut-help" open></dialog><dialog open></dialog>'
+    const help = vi.fn()
+    const stop = registerShortcuts({ help })
+    press('/')
+    stop()
+    expect(help).not.toHaveBeenCalled()
+  })
+
+  it('opens the help when nothing else is open', () => {
+    const help = vi.fn()
+    const stop = registerShortcuts({ help })
+    press('/')
+    handleKeydown(new KeyboardEvent('keydown', { key: '?', shiftKey: true }))
+    stop()
+    expect(help).toHaveBeenCalledTimes(2)
+  })
+
   it('runs commit but not fetch while a text field has the focus', () => {
     document.body.innerHTML = '<textarea></textarea>'
     const field = document.querySelector('textarea')!

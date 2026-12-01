@@ -212,14 +212,17 @@ export interface KeyContext {
   isMac: boolean
   /** A text field has the focus. */
   textField: boolean
-  /** A dialog or a menu is open. */
+  /** A dialog or a menu is open. The help overlay counts as a dialog. */
   modal: boolean
+  /** The help overlay is the only dialog or menu that is open. */
+  helpOnly?: boolean
 }
 
 /**
  * The shortcut that a key event runs, or `null`. Shortcuts do not run while a
- * dialog or menu is open, and they do not run in a text field unless the
- * shortcut is meant for it.
+ * dialog or menu is open. The only exception is the help: its own keys close
+ * it when it is the only one open. Shortcuts do not run in a text field unless
+ * the shortcut is meant for it.
  */
 export function shortcutFor(event: KeyInput, context: KeyContext): Shortcut | null {
   if (event.repeat || event.isComposing) return null
@@ -229,8 +232,8 @@ export function shortcutFor(event: KeyInput, context: KeyContext): Shortcut | nu
   if (!shortcut) return null
   const typesCharacter = !event.metaKey && !event.ctrlKey && !event.altKey
   if (shortcut.menuOnMac && context.isMac) return null
-  // The help overlay is a dialog; the same keys close it again.
-  if (context.modal && shortcut.id !== 'help') return null
+  // The help opens only when nothing else is open. The same keys close it again.
+  if (context.modal && !(context.helpOnly && shortcut.id === 'help')) return null
   if (context.textField && (typesCharacter || !shortcut.inTextField)) return null
   return shortcut
 }

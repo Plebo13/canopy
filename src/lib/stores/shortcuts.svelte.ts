@@ -24,17 +24,20 @@ export function registerShortcuts(register: Partial<Record<ShortcutId, Handler>>
   }
 }
 
-/** The help overlay is a dialog with this ID. Its own keys must still work. */
+/** The help overlay is a dialog with this ID. Its own keys close it. */
 export const HELP_DIALOG_ID = 'shortcut-help'
 
-const MODAL = `dialog[open]:not(#${HELP_DIALOG_ID}), [role="menu"], [role="alertdialog"]`
+/** Every open dialog and menu, the help overlay too. */
+const MODAL = 'dialog[open], [role="menu"], [role="alertdialog"]'
 
 /** Call this for every key press, before the page handles it. */
 export function handleKeydown(event: KeyboardEvent): void {
+  const open = document.querySelectorAll(MODAL)
   const shortcut = shortcutFor(event, {
     isMac,
     textField: isTextEntry(event.target),
-    modal: document.querySelector(MODAL) !== null,
+    modal: open.length > 0,
+    helpOnly: open.length === 1 && open[0].id === HELP_DIALOG_ID,
   })
   if (!shortcut) return
   const handler = handlers[shortcut.id]

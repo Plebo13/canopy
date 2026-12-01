@@ -48,8 +48,8 @@
     {/each}
     <p class="muted">
       Fetch, pull, push, stage and unstage do not run while you type in a text field. No shortcut
-      runs while a dialog or a menu is open. In lists, the arrow keys move and Enter acts. Escape
-      closes a dialog or a menu.
+      runs while a dialog or a menu is open. When only this help is open, its own keys close it. In
+      lists, the arrow keys move and Enter acts. Escape closes a dialog or a menu.
     </p>
   </div>
 </dialog>

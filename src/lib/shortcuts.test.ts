@@ -139,11 +139,20 @@ describe('shortcutFor', () => {
     expect(shortcutFor(ctrl('/'), typing)?.id).toBe('help')
   })
 
-  it('runs nothing while a dialog or menu is open, except the help keys', () => {
+  it('runs nothing while a dialog or menu is open, not even the help', () => {
     const dialog = { ...page, modal: true }
     expect(shortcutFor(ctrl('o'), dialog)).toBeNull()
     expect(shortcutFor(ctrl('Enter'), dialog)).toBeNull()
-    expect(shortcutFor(ctrl('/'), dialog)?.id).toBe('help')
+    expect(shortcutFor(ctrl('/'), dialog)).toBeNull()
+    expect(shortcutFor(key('?', { shiftKey: true }), dialog)).toBeNull()
+  })
+
+  it('runs only the help keys while the help is the only thing open', () => {
+    const help = { ...page, modal: true, helpOnly: true }
+    expect(shortcutFor(ctrl('o'), help)).toBeNull()
+    expect(shortcutFor(ctrl('Enter'), help)).toBeNull()
+    expect(shortcutFor(ctrl('/'), help)?.id).toBe('help')
+    expect(shortcutFor(key('?', { shiftKey: true }), help)?.id).toBe('help')
   })
 
   it('ignores key repeat and text composition', () => {

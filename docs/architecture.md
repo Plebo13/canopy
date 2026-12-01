@@ -269,9 +269,13 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   the focused element sees the key. Components set the handlers with
   `registerShortcuts`. `RepositoryView` does this only while its tab is shown.
   A handler that returns `false` lets the key go on.
-- No shortcut runs while a dialog or a menu is open, except the help keys.
+- No shortcut runs while a dialog or a menu is open. When only the help is
+  open, its own keys close it. The help overlay counts as a dialog, so the
+  handler passes `helpOnly` to `shortcutFor` when it is the only one open.
   In a text field, only combinations with Cmd, Ctrl or Alt run, and only if
-  the shortcut has `inTextField` (tabs, views, command log and commit).
+  the shortcut has `inTextField` (tabs, views, branch filter,
+  command log, commit and help). Cmd+F or Ctrl+F in a text field goes to the
+  branch filter. On Windows and Linux it replaces the Find of the web view.
 - On macOS the app menu owns Cmd+W (`menuOnMac`), so the page does not handle it.
 - `openModal` (`src/lib/focus.ts`) opens a dialog and gives the focus back when
   it closes. `ContextMenu` does the same.
