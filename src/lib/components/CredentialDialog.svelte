@@ -159,7 +159,7 @@
   }
 
   .primary {
-    color: #fff;
+    color: var(--color-on-accent);
     background: var(--color-accent);
     border-color: var(--color-accent);
   }

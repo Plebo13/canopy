@@ -20,6 +20,8 @@
   --color-text-muted: #59636e;
   --color-accent: #2f7d4f;
   --color-danger: #c4302b;
+  --color-on-accent: #ffffff;
+  --color-on-danger: #ffffff;
   --color-focus: #2f6fdb;
   --color-selection: #dbe7fb;
   --color-ref-branch: #2f7d4f;
@@ -41,6 +43,8 @@
   --color-text-muted: #9aa1ab;
   --color-accent: #4fbf7c;
   --color-danger: #f0605a;
+  --color-on-accent: #1b1d21;
+  --color-on-danger: #1b1d21;
   --color-focus: #6ea2ff;
   --color-selection: #23354f;
   --color-ref-branch: #4fbf7c;
