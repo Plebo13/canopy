@@ -2,10 +2,9 @@
   import { commandLog } from '../stores/commandLog.svelte'
   import { gitInfo } from '../stores/git.svelte'
   import { settings, THEMES, type Theme } from '../stores/settings.svelte'
+  import { shortcutHelp, shortcutLabel } from '../stores/shortcuts.svelte'
 
   const themeLabels: Record<Theme, string> = { light: 'Light', dark: 'Dark', system: 'System' }
-
-  const shortcut = navigator.userAgent.includes('Mac') ? '⇧⌘L' : 'Ctrl+Shift+L'
 </script>
 
 <footer class="status-bar" aria-live="polite">
@@ -30,10 +29,17 @@
   <button
     class="toggle"
     aria-pressed={commandLog.open}
-    title="Show or hide the command log ({shortcut})"
+    title="Show or hide the command log ({shortcutLabel('command-log')})"
     onclick={() => (commandLog.open = !commandLog.open)}
   >
     Command log
+  </button>
+  <button
+    class="toggle"
+    title="Show the keyboard shortcuts ({shortcutLabel('help')})"
+    onclick={() => (shortcutHelp.open = true)}
+  >
+    Shortcuts
   </button>
 </footer>
 

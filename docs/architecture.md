@@ -256,6 +256,30 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   The selected file stays selected when another commit is selected, and the
   last 30 diffs are cached per tab.
 
+### Keyboard shortcuts
+
+- `SHORTCUTS` in `src/lib/shortcuts.ts` is the only list of shortcuts. The key
+  handling and the help overlay (`ShortcutHelp.svelte`) both read it. A test
+  fails when two shortcuts use the same keys.
+- A binding uses `mod` (Cmd on macOS, Ctrl elsewhere) or `ctrl` (always Ctrl).
+  `shortcutFor` matches the key event. Extra modifiers do not match. Symbols
+  such as `?` and `/` ignore Shift, because keyboard layouts differ.
+- `App.svelte` has one `keydown` listener in the capture phase
+  (`handleKeydown` in `src/lib/stores/shortcuts.svelte.ts`). It runs before
+  the focused element sees the key. Components set the handlers with
+  `registerShortcuts`. `RepositoryView` does this only while its tab is shown.
+  A handler that returns `false` lets the key go on.
+- No shortcut runs while a dialog or a menu is open. When only the help is
+  open, its own keys close it. The help overlay counts as a dialog, so the
+  handler passes `helpOnly` to `shortcutFor` when it is the only one open.
+  In a text field, only combinations with Cmd, Ctrl or Alt run, and only if
+  the shortcut has `inTextField` (tabs, views, branch filter,
+  command log, commit and help). Cmd+F or Ctrl+F in a text field goes to the
+  branch filter. On Windows and Linux it replaces the Find of the web view.
+- On macOS the app menu owns Cmd+W (`menuOnMac`), so the page does not handle it.
+- `openModal` (`src/lib/focus.ts`) opens a dialog and gives the focus back when
+  it closes. `ContextMenu` does the same.
+
 ### Credentials for fetch, pull, push and clone
 
 Status: decided in phase 0, implemented in phase 4 (`src-tauri/src/git/askpass.rs`,

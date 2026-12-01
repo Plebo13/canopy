@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { rememberFocus } from '../focus'
 
   let {
     items,
@@ -22,6 +23,8 @@
   let active = $state(0)
   let left = $state(0)
   let top = $state(0)
+  // The menu opens from the element that has the focus now.
+  const restoreFocus = rememberFocus()
 
   onMount(() => {
     // Keep the menu inside the window.
@@ -42,9 +45,15 @@
     }
   }
 
+  /** Closes the menu and gives the focus back to the element that had it before. */
+  function dismiss() {
+    onclose()
+    restoreFocus()
+  }
+
   function choose(item: MenuItem) {
     if (item.disabled) return
-    onclose()
+    dismiss()
     item.action()
   }
 
@@ -52,12 +61,16 @@
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       move(event.key === 'ArrowDown' ? 1 : -1)
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      const enabled = items.flatMap((item, i) => (item.disabled ? [] : [i]))
+      active = (event.key === 'Home' ? enabled[0] : enabled[enabled.length - 1]) ?? active
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       if (items[active]) choose(items[active])
     } else if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault()
-      onclose()
+      dismiss()
     }
   }
 </script>
@@ -66,10 +79,10 @@
 <div
   class="backdrop"
   role="presentation"
-  onpointerdown={onclose}
+  onpointerdown={dismiss}
   oncontextmenu={(e) => {
     e.preventDefault()
-    onclose()
+    dismiss()
   }}
 ></div>
 <ul

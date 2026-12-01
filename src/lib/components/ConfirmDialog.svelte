@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../focus'
   import { confirm } from '../stores/confirm.svelte'
 
   let dialog: HTMLDialogElement | undefined = $state()
@@ -11,7 +12,7 @@
     if (!dialog) return
     if (confirm.pending && !dialog.open) {
       acknowledged = false
-      dialog.showModal()
+      openModal(dialog)
       cancelButton?.focus()
     } else if (!confirm.pending && dialog.open) {
       dialog.close()
@@ -113,7 +114,7 @@
   }
 
   .danger {
-    color: #fff;
+    color: var(--color-on-danger);
     background: var(--color-danger);
     border-color: var(--color-danger);
   }

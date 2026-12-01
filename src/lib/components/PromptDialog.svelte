@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../focus'
   import { prompt } from '../stores/prompt.svelte'
 
   let dialog: HTMLDialogElement | undefined = $state()
@@ -11,7 +12,7 @@
     if (prompt.pending && !dialog.open) {
       value = prompt.pending.value
       option = prompt.pending.option?.checked ?? false
-      dialog.showModal()
+      openModal(dialog)
       input?.focus()
       input?.select()
     } else if (!prompt.pending && dialog.open) {
@@ -150,7 +151,7 @@
   }
 
   .primary {
-    color: #fff;
+    color: var(--color-on-accent);
     background: var(--color-accent);
     border-color: var(--color-accent);
   }

@@ -1,5 +1,5 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Commit } from '../api/history'
 import { History } from './history.svelte'
 
@@ -17,7 +17,11 @@ const commit = (n: number): Commit => ({
 })
 
 /** Fake backend with `total` commits, served in pages. */
-function mockBackend(total: number, refs = { fingerprint: 'a' as string | Error }) {
+function mockBackend(
+  total: number,
+  refs = { fingerprint: 'a' as string | Error },
+  details = { fail: false },
+) {
   const calls: string[] = []
   let offset = 0
   mockIPC((cmd, args) => {
@@ -36,6 +40,7 @@ function mockBackend(total: number, refs = { fingerprint: 'a' as string | Error 
       return { commits, done: offset >= total }
     }
     if (cmd === 'commit_details') {
+      if (details.fail) throw new Error('details failed')
       const hash = (args as Record<string, string>).hash
       return {
         hash,
@@ -152,5 +157,40 @@ describe('History file diffs', () => {
     history.select(0)
     await settle()
     expect(calls.filter((c) => c === 'commit_file_diff')).toHaveLength(before)
+  })
+})
+
+describe('History select out of range', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it.each([-1, 3])('clears an old details error on select(%i)', async (index) => {
+    vi.useFakeTimers()
+    mockBackend(3, { fingerprint: 'a' }, { fail: true })
+    const history = new History('/repo')
+    await history.reload()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(history.detailsError).toContain('details failed')
+
+    history.select(index)
+
+    expect(history.detailsError).toBeNull()
+    expect(history.details).toBeNull()
+  })
+
+  it('cancels the pending details timer', async () => {
+    vi.useFakeTimers()
+    const calls = mockBackend(3)
+    const history = new History('/repo')
+    await history.reload()
+    await vi.advanceTimersByTimeAsync(200)
+    const before = calls.filter((c) => c === 'commit_details').length
+
+    history.select(1)
+    history.select(99)
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(calls.filter((c) => c === 'commit_details')).toHaveLength(before)
+    expect(history.selected).toBe(-1)
+    expect(history.details).toBeNull()
   })
 })

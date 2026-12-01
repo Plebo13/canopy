@@ -30,6 +30,17 @@ export function closeActiveTab(tabs: Tabs): Tabs {
   return tabs.active === null ? tabs : closeTab(tabs, tabs.active)
 }
 
+/**
+ * Moves the selection to the next (`1`) or previous (`-1`) tab. The repository
+ * manager is the first tab. The selection wraps around at both ends.
+ */
+export function cycleTab(tabs: Tabs, step: 1 | -1): Tabs {
+  if (tabs.open.length === 0) return tabs
+  const order = [null, ...tabs.open]
+  const index = order.indexOf(tabs.active)
+  return { ...tabs, active: order[(index + step + order.length) % order.length] }
+}
+
 /** DOM ID of the tab panel for `path` (`null` = repository manager). */
 export function panelId(path: string | null): string {
   if (path === null) return 'panel-manager'

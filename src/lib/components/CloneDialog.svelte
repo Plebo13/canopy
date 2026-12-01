@@ -2,6 +2,7 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
   import { errorCode, errorMessage } from '../api/git'
   import { cloneRepository } from '../api/remote'
+  import { openModal } from '../focus'
   import { cancelOperation, newOpId } from '../api/worktree'
   import { errorHint } from '../changes'
   import { cloneFolderName } from '../repos'
@@ -33,7 +34,7 @@
     nameEdited = false
     error = null
     line = null
-    dialog?.showModal()
+    if (dialog) openModal(dialog)
   }
 
   async function chooseFolder() {
@@ -223,7 +224,7 @@
   }
 
   .primary {
-    color: #fff;
+    color: var(--color-on-accent);
     background: var(--color-accent);
     border-color: var(--color-accent);
   }

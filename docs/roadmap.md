@@ -285,10 +285,14 @@ Limits (later work):
 ## Phase 6: Polish, bugs and release
 
 - [ ] Fix all bugs in the bug list below.
+  - [x] macOS app menu: **File > Close Tab** (`Cmd+W`) sends `menu:close-tab`
+        to the main window. **Close Window** moves to `Cmd+Shift+W`.
 - [x] Theme toggle: light, dark, system. Saved in local storage. The buttons are
       in the status bar. The default is system, and it follows the OS theme.
-- [ ] Keyboard shortcuts for all primary actions, listed in a help overlay.
-      Every action can be reached with the keyboard only.
+- [x] Keyboard shortcuts for all primary actions, listed in a help overlay
+      (`?` or Cmd/Ctrl+/). One registry (`src/lib/shortcuts.ts`) feeds the key
+      handling and the overlay. Every dialog and menu works with the keyboard,
+      and the focus returns to where it was when it closes.
 - [x] Flatpak: Git runs on the host with `flatpak-spawn --host`, with every
       variable passed with `--env=` or `--unset-env=`, and with askpass
       through a script in `$XDG_RUNTIME_DIR/app/<app-id>/` (see
@@ -382,9 +386,9 @@ No test reaches the internet: LFS tests use a local remote.
 - [x] Cmd+W / Ctrl+W closes the whole window instead of the active tab.
       The app menu sends `menu:close-tab` on macOS. The frontend handles
       Ctrl+W on Windows and Linux.
-- [ ] History: `select()` with an index out of range does not cancel the
-      pending details timer, and it does not clear `detailsError`. An old error
-      can stay on screen. (`src/lib/stores/history.svelte.ts`)
+- [x] History: `select()` with an index out of range did not cancel the
+      pending details timer, and it did not clear `detailsError`. An old error
+      could stay on screen. Fixed in `src/lib/stores/history.svelte.ts`.
 - [x] History: `checkForChanges()` only compares HEAD. New or moved branches and
       tags do not show until the next reload. Fixed with `ref_fingerprint`.
 - [x] History: an error from `checkForChanges()` stays visible after the next
@@ -395,6 +399,13 @@ No test reaches the internet: LFS tests use a local remote.
       and askpass could not work. Git now runs on the host.
 - [ ] Check the Flatpak on a Linux desktop by hand: Git on the host, askpass
       for HTTPS and SSH, and cancel of a fetch that waits for a prompt.
+- [x] The focus did not return to the previous element after a dialog or a
+      menu closed. Fixed with `openModal` and `ContextMenu` (`src/lib/focus.ts`).
+- [x] Cmd/Ctrl+Enter committed only from the subject field. It now also works
+      from the description field and from the lists of files.
+- [ ] Check the shortcuts by hand in the built app on Windows and Linux. In
+      particular, Ctrl+Tab can be taken by the OS or the web view. Cmd/Ctrl+Alt+Arrow
+      switches tabs too.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
       builds ran on these OSes.
 

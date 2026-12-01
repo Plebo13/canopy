@@ -5,7 +5,7 @@ import { initRepository } from '../api/remote'
 import type { RepoEntry } from '../api/repos'
 import { errorMessage } from '../api/git'
 import { sortEntries } from '../repos'
-import { closeActiveTab, closeTab, openTab, type Tabs } from '../tabs'
+import { closeActiveTab, closeTab, cycleTab, openTab, type Tabs } from '../tabs'
 
 /** The saved repositories and the open tabs. */
 class RepoStore {
@@ -145,6 +145,11 @@ class RepoStore {
   closeActive(): void {
     if (this.tabs.active === null) return
     this.setTabs(closeActiveTab(this.tabs))
+  }
+
+  /** Selects the next or the previous tab. The repository manager is the first tab. */
+  cycleTab(step: 1 | -1): void {
+    this.setTabs(cycleTab(this.tabs, step))
   }
 
   showManager(): void {
