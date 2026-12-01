@@ -285,7 +285,8 @@ Limits (later work):
 ## Phase 6: Polish, bugs and release
 
 - [ ] Fix all bugs in the bug list below.
-- [ ] Theme toggle: light, dark, system. Saved in local storage.
+- [x] Theme toggle: light, dark, system. Saved in local storage. The buttons are
+      in the status bar. The default is system, and it follows the OS theme.
 - [ ] Keyboard shortcuts for all primary actions, listed in a help overlay.
       Every action can be reached with the keyboard only.
 - [x] Flatpak: Git runs on the host with `flatpak-spawn --host`, with every
