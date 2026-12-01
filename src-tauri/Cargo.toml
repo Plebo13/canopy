@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A fast, focused Git client"
 authors = ["Canopy contributors"]
 license = "MIT"
-repository = ""
+repository = "https://github.com/Plebo13/canopy"
 edition = "2024"
 rust-version = "1.90"
 

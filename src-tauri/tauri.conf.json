@@ -28,6 +28,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Canopy contributors",
+    "copyright": "Copyright (c) 2026 Lukas Brauckmann",
+    "category": "DeveloperTool",
+    "shortDescription": "A fast, focused Git client",
+    "longDescription": "Canopy is a fast and focused Git client. It shows the history, the branches and the changes of your repositories. It stages, commits, fetches, pulls and pushes. Canopy has no accounts and no telemetry. It runs the Git of your computer. So your Git setup works as in the terminal: credential helpers, SSH, hooks and commit signing.",
+    "homepage": "https://github.com/Plebo13/canopy",
+    "licenseFile": "../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

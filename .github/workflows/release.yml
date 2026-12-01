@@ -149,6 +149,9 @@ jobs:
       - name: Check out
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
+      - name: Validate the AppStream metadata
+        run: appstreamcli validate --no-net flatpak/dev.canopy.app.metainfo.xml
+
       - name: Build Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
@@ -223,11 +226,18 @@ jobs:
           name: canopy-release-files
           path: release-files
 
+      # The release always stays a draft. It is a pre-release when the version
+      # is below 1.0.0 (`v0.1.0`) or the tag has a suffix (`v1.2.0-rc.1`).
       - name: Create draft release
         run: |
+          flags=()
+          case "${TAG#v}" in
+            0.* | *-*) flags+=(--prerelease) ;;
+          esac
           gh release create "$TAG" release-files/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --draft \
+            "${flags[@]}" \
             --title "Canopy ${TAG#v}" \
             --generate-notes
