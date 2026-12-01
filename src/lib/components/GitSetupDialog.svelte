@@ -1,6 +1,7 @@
 <script lang="ts">
   import { effectiveConfig, type EffectiveConfig } from '../api/config'
   import { errorMessage } from '../api/git'
+  import { openModal } from '../focus'
   import { groupEntries, originLabel } from '../gitSetup'
   import { shortenPath } from '../repos'
   import { gitInfo } from '../stores/git.svelte'
@@ -19,7 +20,7 @@
 
   /** Opens the dialog and reads the setup again. */
   export function show() {
-    dialog?.showModal()
+    if (dialog) openModal(dialog)
     void load()
   }
 

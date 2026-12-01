@@ -8,6 +8,7 @@
   import CredentialDialog from './lib/components/CredentialDialog.svelte'
   import GitProblem from './lib/components/GitProblem.svelte'
   import PromptDialog from './lib/components/PromptDialog.svelte'
+  import ShortcutHelp from './lib/components/ShortcutHelp.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
   import { commandLog } from './lib/stores/commandLog.svelte'
@@ -15,9 +16,8 @@
   import { credentials } from './lib/stores/credentials.svelte'
   import { gitInfo, loadGitInfo } from './lib/stores/git.svelte'
   import { repos } from './lib/stores/repos.svelte'
+  import { handleKeydown, registerShortcuts, shortcutHelp } from './lib/stores/shortcuts.svelte'
   import { panelId } from './lib/tabs'
-
-  const isMac = navigator.userAgent.includes('Mac')
 
   /** Git is missing or too old: the app cannot work, so only the problem dialog is usable. */
   const gitBlocked = $derived(gitInfo.error !== null || gitInfo.info?.supported === false)
@@ -27,48 +27,35 @@
     const stop = commandLog.start()
     const stopPrompts = credentials.start()
     const stopProgress = startProgress()
-    // On macOS the app menu owns Cmd+W and sends `menu:close-tab`.
+    // On macOS the app menu owns Cmd+W and sends `menu:close-tab`; elsewhere the shortcut runs.
     const stopCloseTab = listen('menu:close-tab', () => repos.closeActive())
+    const stopShortcuts = registerShortcuts({
+      'open-repository': () => void repos.addWithDialog(),
+      'new-tab': () => repos.showManager(),
+      'close-tab': () => repos.closeActive(),
+      'next-tab': () => repos.cycleTab(1),
+      'previous-tab': () => repos.cycleTab(-1),
+      'command-log': () => {
+        commandLog.open = !commandLog.open
+      },
+      help: () => {
+        shortcutHelp.open = !shortcutHelp.open
+      },
+    })
     loadGitInfo()
     repos.init()
     return () => {
       void stop.then((unlisten) => unlisten())
       void stopCloseTab.then((unlisten) => unlisten())
+      stopShortcuts()
       stopPrompts()
       stopProgress()
     }
   })
-
-  /**
-   * Cmd/Ctrl+O opens a repository, Cmd/Ctrl+T shows the repository manager,
-   * Cmd/Ctrl+Shift+L shows or hides the command log. Ctrl+W closes the active
-   * tab on Windows and Linux; on macOS the app menu handles Cmd+W.
-   */
-  function onKeydown(event: KeyboardEvent) {
-    const mod = isMac ? event.metaKey : event.ctrlKey
-    if (!mod || event.altKey) return
-    const key = event.key.toLowerCase()
-    if (event.shiftKey) {
-      if (key === 'l') {
-        event.preventDefault()
-        commandLog.open = !commandLog.open
-      }
-      return
-    }
-    if (key === 'o') {
-      event.preventDefault()
-      repos.addWithDialog()
-    } else if (key === 't') {
-      event.preventDefault()
-      repos.showManager()
-    } else if (key === 'w' && !isMac) {
-      event.preventDefault()
-      repos.closeActive()
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onKeydown} onfocus={() => repos.refresh()} />
+<!-- Capture phase: the shortcuts run before the focused element sees the key. -->
+<svelte:window onkeydowncapture={handleKeydown} onfocus={() => repos.refresh()} />
 
 <div class="shell" inert={gitBlocked}>
   <TabBar />
@@ -95,6 +82,7 @@
 <ConfirmDialog />
 <PromptDialog />
 <CredentialDialog />
+<ShortcutHelp />
 
 {#if gitBlocked}
   <GitProblem />

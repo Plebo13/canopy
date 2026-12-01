@@ -40,6 +40,8 @@ Canopy can do these things now:
   continue or abort.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
+- Run the primary actions with the keyboard. Press `?` or Cmd+/ (Ctrl+/ on
+  Windows and Linux) to see the list of shortcuts.
 - Show the Git setup of a repository: identity, signing, SSH, credential
   helpers and hooks, with the file that sets each value.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeActiveTab, closeTab, openTab } from './tabs'
+import { closeActiveTab, closeTab, cycleTab, openTab } from './tabs'
 
 describe('openTab', () => {
   it('adds a new tab at the end and selects it', () => {
@@ -62,5 +62,29 @@ describe('closeActiveTab', () => {
   it('does nothing without open tabs', () => {
     const tabs = { open: [], active: null }
     expect(closeActiveTab(tabs)).toBe(tabs)
+  })
+})
+
+describe('cycleTab', () => {
+  const tabs = { open: ['a', 'b'], active: 'a' }
+
+  it('moves to the next and the previous tab', () => {
+    expect(cycleTab(tabs, 1).active).toBe('b')
+    expect(cycleTab({ ...tabs, active: 'b' }, -1).active).toBe('a')
+  })
+
+  it('counts the repository manager as the first tab', () => {
+    expect(cycleTab({ ...tabs, active: null }, 1).active).toBe('a')
+    expect(cycleTab(tabs, -1).active).toBeNull()
+  })
+
+  it('wraps around at both ends', () => {
+    expect(cycleTab({ ...tabs, active: 'b' }, 1).active).toBeNull()
+    expect(cycleTab({ ...tabs, active: null }, -1).active).toBe('b')
+  })
+
+  it('does nothing without open tabs', () => {
+    const none = { open: [], active: null }
+    expect(cycleTab(none, 1)).toBe(none)
   })
 })
