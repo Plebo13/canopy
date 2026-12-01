@@ -1,5 +1,7 @@
 /** User preferences that are kept in local storage. */
 
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
 export type DiffMode = 'inline' | 'split'
 
 export type Theme = 'light' | 'dark' | 'system'
@@ -36,6 +38,20 @@ export function applyTheme(theme: Theme): void {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
 }
 
+/**
+ * Set the theme of the native window (title bar). `system` hands control back
+ * to the OS. Outside a Tauri window (tests, browser preview) this does nothing.
+ */
+export function applyWindowTheme(theme: Theme): void {
+  try {
+    getCurrentWindow()
+      .setTheme(theme === 'system' ? null : theme)
+      .catch(() => {})
+  } catch {
+    // No native window here.
+  }
+}
+
 class Settings {
   #theme = $state<Theme>(loadTheme())
   #diffMode = $state<DiffMode>(loadDiffMode())
@@ -47,6 +63,7 @@ class Settings {
   set theme(theme: Theme) {
     this.#theme = theme
     applyTheme(theme)
+    applyWindowTheme(theme)
     try {
       localStorage.setItem(THEME_KEY, theme)
     } catch {
@@ -57,6 +74,7 @@ class Settings {
   /** Apply the theme now and follow OS theme changes while it is `system`. */
   startThemeSync(): void {
     applyTheme(this.#theme)
+    applyWindowTheme(this.#theme)
     window.matchMedia?.(DARK_QUERY).addEventListener('change', () => {
       if (this.#theme === 'system') applyTheme('system')
     })
