@@ -131,6 +131,13 @@ Added to scope by the board (November 2026), planned after the release work in
 `docs/roadmap.md`: interactive rebase UI, submodules, Git LFS, git-flow, image
 diffs.
 
+Added to scope by the board (December 2026) for 0.1.0, in section 6b of
+`docs/roadmap.md`: an interactive merge editor, the external merge tool
+(`git mergetool`), syntax highlighting, the file tree at a commit, and "Open
+in" (file manager, terminal, editor, default program). "Open in" starts only
+programs that the user or the OS chose, never through a shell, and each start
+shows in the command log.
+
 Out of scope until discussed: hosting-provider integrations (PRs, issues,
 notifications), plugins.
 
