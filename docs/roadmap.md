@@ -300,7 +300,8 @@ Limits (later work):
       Flatpak yet (see the bug list).
 - [x] Release workflow on version tags: Windows (MSI and NSIS), macOS (DMG,
       Intel and Apple Silicon), Linux (deb, rpm, AppImage). A tag `v*` creates
-      a draft release. A manual run or a pull request is a dry run with
+      a draft release, marked as a pre-release below 1.0.0 or with a tag
+      suffix (decision 8). A manual run or a pull request is a dry run with
       workflow artifacts. Bundles are unsigned (see the decisions).
       macOS has one DMG per architecture, not a universal DMG.
 - [ ] Flatpak manifest and bundle: `flatpak/` has the manifest, the desktop
@@ -432,3 +433,5 @@ No test reaches the internet: LFS tests use a local remote.
    the file tree at a commit and the reflog stay in "Later".
 7. **No GitHub notifications** and no other hosting-provider integrations.
    They need network calls to a provider and break "Private by default".
+8. **The first release is 0.1.0, a pre-release** (board, December 2026).
+   1.0 needs phases 7 and 8 (decision 6).

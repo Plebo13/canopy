@@ -6,6 +6,7 @@ Its goals are speed, a polished user interface and a small set of features.
 ## Status
 
 Canopy is in early development. It is not ready for daily use.
+Version 0.1.0 is a pre-release.
 
 Canopy can do these things now:
 
@@ -168,11 +169,14 @@ The workflow `.github/workflows/release.yml` builds the release bundles.
    - `src-tauri/tauri.conf.json`
    - `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`
    - the `<releases>` block of `flatpak/dev.canopy.app.metainfo.xml`. Add a
-     `<release>` with the version and the `date` of the release
-     (`YYYY-MM-DD`).
+     `<release>` with the version and the `date` (`YYYY-MM-DD`). Set
+     `type="development"` for a pre-release. The date of a pull request is a
+     placeholder. Change it to the day of the tag.
 2. Push a tag that names the version, for example `v0.1.0`.
 3. The workflow builds all bundles. It creates a **draft** release with the
-   bundles and `SHA256SUMS.txt`.
+   bundles and `SHA256SUMS.txt`. The draft is a **pre-release** when the
+   version is below 1.0.0 (for example `v0.1.0`) or the tag has a suffix (for
+   example `v1.2.0-rc.1`).
 4. Check the draft. Then publish it on GitHub.
 
 The workflow stops when the tag does not match the version in `package.json`,
