@@ -127,10 +127,13 @@ export class History {
   }
 
   select(index: number): void {
+    clearTimeout(this.detailsTimer)
     if (index < 0 || index >= this.commits.length) {
       this.selected = -1
       this.details = null
+      this.detailsError = null
       this.diff = null
+      this.diffError = null
       return
     }
     this.selected = index
