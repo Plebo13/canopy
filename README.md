@@ -48,11 +48,16 @@ Canopy can do these things now:
 Canopy does not have accounts or telemetry. It connects only to the remotes
 of your repositories.
 
-| Platform | Status  |
-| -------- | ------- |
-| macOS    | Planned |
-| Windows  | Planned |
-| Linux    | Planned |
+The release workflow builds bundles for macOS, Windows and Linux. Only macOS
+is tested by hand. Nobody has tested Windows and Linux by hand yet. Automatic
+tests run on all three platforms. Refer to the bug list in
+[docs/roadmap.md](docs/roadmap.md#known-bugs).
+
+| Platform | Bundles | Tested by hand |
+| -------- | ------- | -------------- |
+| macOS    | Built   | Yes            |
+| Windows  | Built   | No             |
+| Linux    | Built   | No             |
 
 ## Installation
 
@@ -158,14 +163,23 @@ pnpm tauri build
 
 The workflow `.github/workflows/release.yml` builds the release bundles.
 
-1. Set the same version in `package.json`, `src-tauri/Cargo.toml` and
-   `src-tauri/tauri.conf.json`.
+1. Set the same version in these files:
+   - `package.json`
+   - `src-tauri/tauri.conf.json`
+   - `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`
+   - the `<releases>` block of `flatpak/dev.canopy.app.metainfo.xml`. Add a
+     `<release>` with the version and the `date` of the release
+     (`YYYY-MM-DD`).
 2. Push a tag that names the version, for example `v0.1.0`.
 3. The workflow builds all bundles. It creates a **draft** release with the
    bundles and `SHA256SUMS.txt`.
 4. Check the draft. Then publish it on GitHub.
 
-The workflow stops when the tag and the version do not match.
+The workflow stops when the tag does not match the version in `package.json`,
+`src-tauri/tauri.conf.json` or `src-tauri/Cargo.toml`. It also stops when the
+metainfo file is not valid, for example when the release has no `date`. It does
+not check the version in the metainfo file. Check it yourself. The build uses
+`--locked`, so it stops when `Cargo.lock` has an old version.
 
 To test the build without a release, start the workflow by hand
 (**Actions**, **Release**, **Run workflow**) or open a pull request that

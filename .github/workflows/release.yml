@@ -149,6 +149,23 @@ jobs:
       - name: Check out
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
+      # A release entry needs a date. The date is known only on the day of the
+      # release, so a tag run needs a clean result and a dry run accepts the
+      # missing date. All other errors and warnings stop both.
+      - name: Validate the AppStream metadata
+        shell: bash
+        run: |
+          command -v appstreamcli
+          file=flatpak/dev.canopy.app.metainfo.xml
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            appstreamcli validate --no-net "$file"
+          else
+            appstreamcli validate --no-net "$file" | tee validate.log || true
+            if grep -E '^[EW]:' validate.log | grep -v 'release-time-missing'; then
+              exit 1
+            fi
+          fi
+
       - name: Build Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:

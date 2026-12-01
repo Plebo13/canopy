@@ -24,4 +24,7 @@
   <url type="homepage">https://github.com/Plebo13/canopy</url>
   <url type="bugtracker">https://github.com/Plebo13/canopy/issues</url>
   <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0"/>
+  </releases>
 </component>
