@@ -285,6 +285,8 @@ Limits (later work):
 ## Phase 6: Polish, bugs and release
 
 - [ ] Fix all bugs in the bug list below.
+  - [x] macOS app menu: **File > Close Tab** (`Cmd+W`) sends `menu:close-tab`
+        to the main window. **Close Window** moves to `Cmd+Shift+W`.
 - [x] Theme toggle: light, dark, system. Saved in local storage. The buttons are
       in the status bar. The default is system, and it follows the OS theme.
 - [ ] Keyboard shortcuts for all primary actions, listed in a help overlay.
