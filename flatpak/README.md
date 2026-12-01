@@ -104,8 +104,12 @@ has Git, `flatpak` and `flatpak-spawn` on the host. Mark each step.
    `git log`. Check that the commands show Git's arguments only.
 6. Make a test repository on an HTTPS remote that asks for a password. The
    remote must be private. Make sure that no credential helper has the
-   password. For a test, run `git config --global credential.helper ''` in a
-   terminal and put it back afterwards.
+   password. For this test, run
+   `git -C <test-repo> config --local credential.helper ''` in a terminal.
+   An empty value resets the list of helpers for this repository only. Your
+   global Git config does not change. When the test is done, run
+   `git -C <test-repo> config --local --unset-all credential.helper` to
+   remove the setting.
 7. Open the test repository in Canopy. Click **Fetch**.
 8. Check that a prompt for the user name or the password shows **in Canopy**.
    No terminal window and no other window may show a prompt.
