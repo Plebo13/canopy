@@ -223,6 +223,12 @@ Canopy works like Fork: it lists repositories that already exist on disk.
 - The frontend opens a stream with `log_open`, reads pages with `log_next`
   and closes it with `log_close`. At most 32 streams stay open; opening one
   more closes the oldest. Dropping a stream kills its Git process.
+- `log_open` has a scope. `head` (the default) shows the history of `HEAD`.
+  `all` shows the history of all refs, for the branch graph. It runs
+  `git log --exclude=refs/stash --all`, so stash commits do not show.
+  `--exclude` must come before `--all`, because it applies only to the next
+  `--all`. With `all`, a `HEAD` without commits (an orphan branch) still
+  shows the other branches.
 - The log uses `--date-order`, so a commit always comes before its parents.
   The branch graph needs this order.
 - `--decorate=full` gives full ref names, so branches, remote branches and

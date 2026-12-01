@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::cli::GitProcess;
 use super::{GitCli, GitError};
@@ -56,6 +56,17 @@ pub enum RefKind {
     Remote,
     Tag,
     Other,
+}
+
+/// Which commits a history stream lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LogScope {
+    /// Only the commits reachable from `HEAD`.
+    #[default]
+    Head,
+    /// The commits of all refs and of `HEAD`, without the stash.
+    All,
 }
 
 /// One page of history.
@@ -117,7 +128,7 @@ impl ChangeKind {
     }
 }
 
-/// Reads the history of `HEAD` page by page.
+/// Reads the history page by page.
 ///
 /// The `git log` process starts once and produces output only as fast as
 /// pages are read, so a very large history is never held in memory. Dropping
@@ -173,29 +184,34 @@ impl LogStream {
 }
 
 impl GitCli {
-    /// Starts reading the history of `HEAD`, newest first.
+    /// Starts reading the history of `scope`, newest first.
     ///
     /// Uses `--date-order`, so a commit always comes before its parents (the
     /// branch graph needs this). A repository without commits gives an empty
     /// history.
-    pub async fn log(&self, repo: &Path) -> Result<LogStream, GitError> {
-        if self.head_commit(repo).await?.is_none() {
-            return Ok(LogStream { process: None });
+    pub async fn log(&self, repo: &Path, scope: LogScope) -> Result<LogStream, GitError> {
+        let mut args = vec![
+            "log",
+            "--date-order",
+            "--decorate=full",
+            "--no-color",
+            "--no-show-signature",
+            "--encoding=UTF-8",
+            LOG_FORMAT,
+        ];
+        match scope {
+            LogScope::Head => {
+                if self.head_commit(repo).await?.is_none() {
+                    return Ok(LogStream { process: None });
+                }
+                args.push("HEAD");
+            }
+            // `--exclude` applies only to the next `--all`, so it comes first.
+            // Without refs, `git log --all` succeeds with no output.
+            LogScope::All => args.extend(["--exclude=refs/stash", "--all"]),
         }
-        let process = self.spawn(
-            Some(repo),
-            [
-                "log",
-                "--date-order",
-                "--decorate=full",
-                "--no-color",
-                "--no-show-signature",
-                "--encoding=UTF-8",
-                LOG_FORMAT,
-                "HEAD",
-                "--",
-            ],
-        )?;
+        args.push("--");
+        let process = self.spawn(Some(repo), args)?;
         Ok(LogStream {
             process: Some(process),
         })
@@ -359,7 +375,20 @@ fn parse_name_status(output: &[u8], max: usize) -> (Vec<FileChange>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::test_support::{git, init_with_commit};
+    use crate::git::test_support::{Fixture, git, init_with_commit};
+
+    /// Reads the whole stream and returns the commit hashes.
+    async fn all_hashes(cli: &GitCli, repo: &Path, scope: LogScope) -> Vec<String> {
+        let mut log = cli.log(repo, scope).await.unwrap();
+        let mut hashes = Vec::new();
+        loop {
+            let page = log.next_page(2).await.unwrap();
+            hashes.extend(page.commits.into_iter().map(|c| c.hash));
+            if page.done {
+                return hashes;
+            }
+        }
+    }
 
     async fn commit_file(dir: &Path, name: &str, content: &str, message: &str) -> String {
         std::fs::write(dir.join(name), content).unwrap();
@@ -376,7 +405,10 @@ mod tests {
         commit_file(dir.path(), "a.txt", "a", "second").await;
         commit_file(dir.path(), "b.txt", "b", "third").await;
 
-        let mut log = GitCli::default().log(dir.path()).await.unwrap();
+        let mut log = GitCli::default()
+            .log(dir.path(), LogScope::Head)
+            .await
+            .unwrap();
 
         let first = log.next_page(2).await.unwrap();
         assert!(!first.done);
@@ -409,7 +441,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         init_with_commit(dir.path()).await;
 
-        let mut log = GitCli::default().log(dir.path()).await.unwrap();
+        let mut log = GitCli::default()
+            .log(dir.path(), LogScope::Head)
+            .await
+            .unwrap();
 
         assert_eq!(log.next_page(1).await.unwrap().commits.len(), 1);
         let next = log.next_page(1).await.unwrap();
@@ -421,7 +456,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "--quiet"]).await;
 
-        let mut log = GitCli::default().log(dir.path()).await.unwrap();
+        let mut log = GitCli::default()
+            .log(dir.path(), LogScope::Head)
+            .await
+            .unwrap();
         let page = log.next_page(10).await.unwrap();
 
         assert!(page.done && page.commits.is_empty());
@@ -429,6 +467,59 @@ mod tests {
             GitCli::default().head_commit(dir.path()).await.unwrap(),
             None
         );
+        let all = all_hashes(&GitCli::default(), dir.path(), LogScope::All).await;
+        assert!(all.is_empty());
+    }
+
+    #[tokio::test]
+    async fn all_scope_lists_every_branch_but_not_the_stash() {
+        let fx = Fixture::with_commit().await;
+        let base = fx.head().await;
+        fx.git(&["switch", "--quiet", "-c", "feature"]).await;
+        let feature = fx.commit(&[("feature.txt", "f\n")], "feature").await;
+        fx.git(&["switch", "--quiet", "main"]).await;
+        let main = fx.commit(&[("main.txt", "m\n")], "main work").await;
+        fx.write("README.md", "changed\n");
+        fx.git(&["stash", "push", "--quiet"]).await;
+        let stash = fx.git(&["rev-parse", "refs/stash"]).await.trim().to_owned();
+        let stash_index = fx
+            .git(&["rev-parse", "refs/stash^2"])
+            .await
+            .trim()
+            .to_owned();
+
+        let cli = fx.cli();
+        let head = all_hashes(&cli, &fx.repo, LogScope::Head).await;
+        assert_eq!(head, [main.clone(), base.clone()]);
+
+        let all = all_hashes(&cli, &fx.repo, LogScope::All).await;
+        assert_eq!(all.len(), 3, "{all:?}");
+        for hash in [&main, &feature, &base] {
+            assert!(all.contains(hash), "{hash} missing in {all:?}");
+        }
+        assert!(!all.contains(&stash) && !all.contains(&stash_index));
+        // `--date-order`: every commit comes before its parent.
+        assert_eq!(all.last(), Some(&base));
+    }
+
+    #[tokio::test]
+    async fn all_scope_reads_branches_when_head_has_no_commit() {
+        let fx = Fixture::with_commit().await;
+        let base = fx.head().await;
+        fx.git(&["switch", "--quiet", "--orphan", "empty"]).await;
+
+        let cli = fx.cli();
+        assert!(all_hashes(&cli, &fx.repo, LogScope::Head).await.is_empty());
+        assert_eq!(all_hashes(&cli, &fx.repo, LogScope::All).await, [base]);
+    }
+
+    #[test]
+    fn scope_comes_from_the_frontend_in_camel_case() {
+        let parse = |s: &str| serde_json::from_str::<LogScope>(s);
+        assert_eq!(parse("\"head\"").unwrap(), LogScope::Head);
+        assert_eq!(parse("\"all\"").unwrap(), LogScope::All);
+        assert!(parse("\"All\"").is_err());
+        assert_eq!(LogScope::default(), LogScope::Head);
     }
 
     #[tokio::test]

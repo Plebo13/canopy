@@ -46,7 +46,11 @@ export interface CommitDetails {
   filesTruncated: boolean
 }
 
-export const logOpen = (repo: string) => invoke<number>('log_open', { repo })
+/** `head`: the history of HEAD. `all`: the history of all refs, without the stash. */
+export type LogScope = 'head' | 'all'
+
+export const logOpen = (repo: string, scope: LogScope = 'head') =>
+  invoke<number>('log_open', { repo, scope })
 
 export const logNext = (id: number, count: number) => invoke<LogPage>('log_next', { id, count })
 
