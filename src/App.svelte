@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
   import RepositoryManager from './lib/components/RepositoryManager.svelte'
   import RepositoryView from './lib/components/RepositoryView.svelte'
   import CommandLogPane from './lib/components/CommandLogPane.svelte'
@@ -26,10 +27,13 @@
     const stop = commandLog.start()
     const stopPrompts = credentials.start()
     const stopProgress = startProgress()
+    // On macOS the app menu owns Cmd+W and sends `menu:close-tab`.
+    const stopCloseTab = listen('menu:close-tab', () => repos.closeActive())
     loadGitInfo()
     repos.init()
     return () => {
       void stop.then((unlisten) => unlisten())
+      void stopCloseTab.then((unlisten) => unlisten())
       stopPrompts()
       stopProgress()
     }
@@ -37,7 +41,8 @@
 
   /**
    * Cmd/Ctrl+O opens a repository, Cmd/Ctrl+T shows the repository manager,
-   * Cmd/Ctrl+Shift+L shows or hides the command log.
+   * Cmd/Ctrl+Shift+L shows or hides the command log. Ctrl+W closes the active
+   * tab on Windows and Linux; on macOS the app menu handles Cmd+W.
    */
   function onKeydown(event: KeyboardEvent) {
     const mod = isMac ? event.metaKey : event.ctrlKey
@@ -56,6 +61,9 @@
     } else if (key === 't') {
       event.preventDefault()
       repos.showManager()
+    } else if (key === 'w' && !isMac) {
+      event.preventDefault()
+      repos.closeActive()
     }
   }
 </script>
