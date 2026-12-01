@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeTab, openTab } from './tabs'
+import { closeActiveTab, closeTab, openTab } from './tabs'
 
 describe('openTab', () => {
   it('adds a new tab at the end and selects it', () => {
@@ -32,5 +32,35 @@ describe('closeTab', () => {
 
   it('keeps the active tab when another tab closes', () => {
     expect(closeTab({ open: ['a', 'b'], active: 'a' }, 'b')).toEqual({ open: ['a'], active: 'a' })
+  })
+})
+
+describe('closeActiveTab', () => {
+  it('closes the active tab and selects the tab to its right', () => {
+    expect(closeActiveTab({ open: ['a', 'b', 'c'], active: 'b' })).toEqual({
+      open: ['a', 'c'],
+      active: 'c',
+    })
+  })
+
+  it('selects the tab to the left when the last tab closes', () => {
+    expect(closeActiveTab({ open: ['a', 'b'], active: 'b' })).toEqual({
+      open: ['a'],
+      active: 'a',
+    })
+  })
+
+  it('shows the manager when the only tab closes', () => {
+    expect(closeActiveTab({ open: ['a'], active: 'a' })).toEqual({ open: [], active: null })
+  })
+
+  it('does nothing while the manager is shown', () => {
+    const tabs = { open: ['a', 'b'], active: null }
+    expect(closeActiveTab(tabs)).toBe(tabs)
+  })
+
+  it('does nothing without open tabs', () => {
+    const tabs = { open: [], active: null }
+    expect(closeActiveTab(tabs)).toBe(tabs)
   })
 })

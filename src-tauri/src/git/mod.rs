@@ -15,6 +15,7 @@ mod conflict;
 mod diff;
 mod error;
 mod file_log;
+pub mod flatpak;
 mod log;
 mod observe;
 pub mod ops;

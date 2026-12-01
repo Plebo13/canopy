@@ -5,7 +5,7 @@ import { initRepository } from '../api/remote'
 import type { RepoEntry } from '../api/repos'
 import { errorMessage } from '../api/git'
 import { sortEntries } from '../repos'
-import { closeTab, openTab, type Tabs } from '../tabs'
+import { closeActiveTab, closeTab, openTab, type Tabs } from '../tabs'
 
 /** The saved repositories and the open tabs. */
 class RepoStore {
@@ -139,6 +139,12 @@ class RepoStore {
 
   close(path: string): void {
     this.setTabs(closeTab(this.tabs, path))
+  }
+
+  /** Closes the active tab. Does nothing when the repository manager is shown. */
+  closeActive(): void {
+    if (this.tabs.active === null) return
+    this.setTabs(closeActiveTab(this.tabs))
   }
 
   showManager(): void {

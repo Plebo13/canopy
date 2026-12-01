@@ -12,6 +12,10 @@
 //!   [`client_main`] instead of the app: it sends the token and the prompt,
 //!   prints the answer and exits.
 //! - The answer is never stored or logged.
+//! - In a Flatpak, Git runs on the host and cannot start the app's
+//!   executable. Git starts a small script in a folder that the host and
+//!   the sandbox share; the script runs the app with `flatpak run`
+//!   (see [`Askpass::flatpak`]).
 //!
 //! This module has no Tauri imports. The UI side implements [`Prompter`].
 
@@ -108,9 +112,20 @@ struct Response {
 /// Starts askpass sessions. One per app.
 #[derive(Debug, Clone)]
 pub struct Askpass {
-    /// The program Git runs as askpass: the Canopy executable.
-    program: PathBuf,
+    launcher: Launcher,
     prompter: Arc<dyn Prompter>,
+}
+
+/// How Git starts Canopy as its askpass program.
+#[derive(Debug, Clone)]
+enum Launcher {
+    /// Git starts the Canopy executable.
+    Exe(PathBuf),
+    /// Git runs on the Flatpak host and starts `script`, which runs the app
+    /// with `flatpak run`. Each session writes the script into a new folder
+    /// in `shared_dir`.
+    #[cfg(unix)]
+    Flatpak { shared_dir: PathBuf, script: String },
 }
 
 /// What the user already set up. Canopy never replaces it.
@@ -122,8 +137,42 @@ pub struct UserAskpass {
 }
 
 impl Askpass {
+    /// Git starts `program` (the Canopy executable) as askpass.
     pub fn new(program: PathBuf, prompter: Arc<dyn Prompter>) -> Self {
-        Self { program, prompter }
+        Self {
+            launcher: Launcher::Exe(program),
+            prompter,
+        }
+    }
+
+    /// For Canopy in a Flatpak, where Git runs on the host and cannot
+    /// start `exe`.
+    ///
+    /// `shared_dir` is `$XDG_RUNTIME_DIR/app/<app-id>`
+    /// (see [`Flatpak::shared_dir`](super::flatpak::Flatpak::shared_dir)):
+    /// the host and the sandbox see it at the same path. Each session makes
+    /// a `0700` folder there with the socket and a script that runs
+    /// `flatpak run --command=<file name of exe> <app_id>` with the prompt.
+    /// The one-time token is not in the script: Git has it in its
+    /// environment, and `flatpak run` passes the environment to the app.
+    #[cfg(unix)]
+    pub fn flatpak(
+        shared_dir: PathBuf,
+        app_id: &str,
+        exe: &Path,
+        prompter: Arc<dyn Prompter>,
+    ) -> std::io::Result<Self> {
+        let command = exe
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        Ok(Self {
+            launcher: Launcher::Flatpak {
+                shared_dir,
+                script: flatpak_script(app_id, command)?,
+            },
+            prompter,
+        })
     }
 
     /// Listens for prompts of one operation. Git must run with
@@ -136,7 +185,12 @@ impl Askpass {
         user: &UserAskpass,
     ) -> std::io::Result<AskpassSession> {
         let token = random_hex(32)?;
-        let (endpoint, listener) = Listener::bind()?;
+        let Bound {
+            endpoint,
+            listener,
+            program,
+            guard,
+        } = bind(&self.launcher)?;
         let context = Context {
             token: token.clone(),
             repo: repo.to_owned(),
@@ -146,25 +200,49 @@ impl Askpass {
         let task = tokio::spawn(serve(listener, Arc::new(context)));
 
         let mut env: Vec<(OsString, OsString)> = vec![
-            (ENDPOINT_VAR.into(), endpoint.clone().into()),
+            (ENDPOINT_VAR.into(), endpoint.into()),
             (TOKEN_VAR.into(), token.into()),
         ];
         // Git falls back to SSH_ASKPASS for its own prompts, so a user's
         // SSH_ASKPASS also counts as "the user has an askpass program".
         if !user.git_askpass_env && !user.core_askpass && !user.ssh_askpass_env {
-            env.push(("GIT_ASKPASS".into(), self.program.clone().into()));
+            env.push(("GIT_ASKPASS".into(), program.clone().into()));
         }
         if !user.ssh_askpass_env {
-            env.push(("SSH_ASKPASS".into(), self.program.clone().into()));
+            env.push(("SSH_ASKPASS".into(), program.into()));
             // OpenSSH 8.4 and later: use askpass even without a display.
             env.push(("SSH_ASKPASS_REQUIRE".into(), "force".into()));
         }
         Ok(AskpassSession {
             env,
             task,
-            _endpoint: EndpointGuard::new(&endpoint),
+            _endpoint: guard,
         })
     }
+}
+
+/// The askpass script for the Flatpak. Git and `ssh` start it with the
+/// prompt as the only argument; `flatpak run` passes it to the app as is.
+#[cfg(unix)]
+fn flatpak_script(app_id: &str, command: &str) -> std::io::Result<String> {
+    // The names go into the script without quotes, so only characters
+    // that the shell takes literally are allowed.
+    for name in [app_id, command] {
+        let safe = !name.is_empty()
+            && !name.starts_with('-')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if !safe {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("cannot use {name:?} in the askpass script"),
+            ));
+        }
+    }
+    Ok(format!(
+        "#!/bin/sh\nexec flatpak run --command={command} {app_id} \"$@\"\n"
+    ))
 }
 
 /// A running askpass listener for one operation.
@@ -281,16 +359,6 @@ fn random_hex(bytes: usize) -> std::io::Result<String> {
 #[derive(Debug)]
 struct EndpointGuard(Option<PathBuf>);
 
-impl EndpointGuard {
-    fn new(endpoint: &str) -> Self {
-        if cfg!(unix) {
-            Self(Path::new(endpoint).parent().map(Path::to_owned))
-        } else {
-            Self(None)
-        }
-    }
-}
-
 impl Drop for EndpointGuard {
     fn drop(&mut self) {
         if let Some(dir) = &self.0 {
@@ -299,21 +367,62 @@ impl Drop for EndpointGuard {
     }
 }
 
+/// A listening endpoint and the program that Git starts as askpass.
+struct Bound {
+    /// The socket path or pipe name, for [`ENDPOINT_VAR`].
+    endpoint: String,
+    listener: Listener,
+    program: PathBuf,
+    guard: EndpointGuard,
+}
+
+/// Makes a new `0700` folder with the socket (and the script, in the
+/// Flatpak). The folder is in the temp folder, or in the shared folder in
+/// the Flatpak.
+#[cfg(unix)]
+fn bind(launcher: &Launcher) -> std::io::Result<Bound> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let temp_dir;
+    let base = match launcher {
+        Launcher::Exe(_) => {
+            temp_dir = std::env::temp_dir();
+            &temp_dir
+        }
+        Launcher::Flatpak { shared_dir, .. } => shared_dir,
+    };
+    let dir = base.join(format!("canopy-{}", random_hex(8)?));
+    // Only the user can reach the socket and the script.
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    // Removes the folder again, also when a step below fails.
+    let guard = EndpointGuard(Some(dir.clone()));
+    let socket = dir.join("askpass.sock");
+    let listener = Listener(tokio::net::UnixListener::bind(&socket)?);
+    let program = match launcher {
+        Launcher::Exe(exe) => exe.clone(),
+        Launcher::Flatpak { script, .. } => {
+            let path = dir.join("askpass");
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o700)
+                .open(&path)?
+                .write_all(script.as_bytes())?;
+            path
+        }
+    };
+    Ok(Bound {
+        endpoint: socket.to_string_lossy().into_owned(),
+        listener,
+        program,
+        guard,
+    })
+}
+
 #[cfg(unix)]
 struct Listener(tokio::net::UnixListener);
 
 #[cfg(unix)]
 impl Listener {
-    fn bind() -> std::io::Result<(String, Self)> {
-        use std::os::unix::fs::DirBuilderExt;
-        let dir = std::env::temp_dir().join(format!("canopy-{}", random_hex(8)?));
-        // Only the user can reach the socket.
-        std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-        let path = dir.join("askpass.sock");
-        let listener = tokio::net::UnixListener::bind(&path)?;
-        Ok((path.to_string_lossy().into_owned(), Self(listener)))
-    }
-
     async fn accept(&mut self) -> std::io::Result<tokio::net::UnixStream> {
         Ok(self.0.accept().await?.0)
     }
@@ -326,16 +435,23 @@ struct Listener {
 }
 
 #[cfg(windows)]
-impl Listener {
-    fn bind() -> std::io::Result<(String, Self)> {
-        let name = format!(r"\\.\pipe\canopy-askpass-{}", random_hex(16)?);
-        let next = tokio::net::windows::named_pipe::ServerOptions::new()
-            .first_pipe_instance(true)
-            .reject_remote_clients(true)
-            .create(&name)?;
-        Ok((name.clone(), Self { name, next }))
-    }
+fn bind(launcher: &Launcher) -> std::io::Result<Bound> {
+    let Launcher::Exe(exe) = launcher;
+    let name = format!(r"\\.\pipe\canopy-askpass-{}", random_hex(16)?);
+    let next = tokio::net::windows::named_pipe::ServerOptions::new()
+        .first_pipe_instance(true)
+        .reject_remote_clients(true)
+        .create(&name)?;
+    Ok(Bound {
+        endpoint: name.clone(),
+        listener: Listener { name, next },
+        program: exe.clone(),
+        guard: EndpointGuard(None),
+    })
+}
 
+#[cfg(windows)]
+impl Listener {
     async fn accept(
         &mut self,
     ) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
@@ -559,5 +675,60 @@ pub(crate) mod tests {
         );
         drop(session);
         assert!(!dir.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn flatpak_puts_the_script_and_socket_into_a_private_shared_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let shared = tempfile::tempdir().unwrap();
+        let askpass = Askpass::flatpak(
+            shared.path().to_owned(),
+            "dev.canopy.app",
+            Path::new("/app/bin/canopy"),
+            Arc::new(FixedPrompter::default()),
+        )
+        .unwrap();
+        let session = askpass
+            .start(Path::new("/repo"), "Fetch", &UserAskpass::default())
+            .unwrap();
+
+        let script = PathBuf::from(var(&session, "GIT_ASKPASS").unwrap());
+        assert_eq!(var(&session, "SSH_ASKPASS"), var(&session, "GIT_ASKPASS"));
+        let dir = script.parent().unwrap().to_owned();
+        assert_eq!(dir.parent(), Some(shared.path()));
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&script), 0o700);
+        let endpoint = PathBuf::from(var(&session, ENDPOINT_VAR).unwrap());
+        assert_eq!(endpoint.parent(), Some(dir.as_path()));
+        // The token stays in the environment; the script has no secret.
+        assert_eq!(
+            std::fs::read_to_string(&script).unwrap(),
+            "#!/bin/sh\nexec flatpak run --command=canopy dev.canopy.app \"$@\"\n"
+        );
+
+        drop(session);
+        assert!(!dir.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn flatpak_rejects_names_that_the_shell_would_read() {
+        for (app_id, exe) in [
+            ("dev.canopy.app; rm -rf ~", "/app/bin/canopy"),
+            ("$(id)", "/app/bin/canopy"),
+            ("-dev.canopy.app", "/app/bin/canopy"),
+            ("dev.canopy.app", "/app/bin/can opy"),
+            ("dev.canopy.app", "/"),
+        ] {
+            let result = Askpass::flatpak(
+                "/run/user/1000/app/x".into(),
+                app_id,
+                Path::new(exe),
+                Arc::new(FixedPrompter::default()),
+            );
+            assert!(result.is_err(), "{app_id} {exe}");
+        }
     }
 }

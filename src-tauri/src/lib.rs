@@ -21,6 +21,7 @@ use journal::FileJournal;
 
 use git::GitCli;
 use git::askpass::Askpass;
+use git::flatpak::Flatpak;
 use prompts::UiPrompter;
 use repos::RepoList;
 use state::AppState;
@@ -48,17 +49,23 @@ pub fn run() {
             }
             let file = app.path().app_data_dir()?.join(REPO_LIST_FILE);
             let repos = RepoList::load(file)?;
-            let git =
-                GitCli::default().with_observer(Arc::new(EventObserver::new(app.handle().clone())));
+            // In a Flatpak, Git runs on the host (see `git::flatpak`).
+            let flatpak = Flatpak::detect();
+            let mut git = GitCli::default();
+            if flatpak.is_some() {
+                git = git.on_flatpak_host();
+            }
+            let git = git.with_observer(Arc::new(EventObserver::new(app.handle().clone())));
             let journal = Arc::new(FileJournal::new(
                 app.path().app_data_dir()?.join(JOURNAL_DIR),
             ));
             // Git runs the Canopy executable as askpass (see `git::askpass`).
             let prompter = Arc::new(UiPrompter::new(app.handle().clone()));
             let mut ops = Ops::new(git.clone(), journal);
-            match std::env::current_exe() {
-                Ok(exe) => ops = ops.with_askpass(Askpass::new(exe, prompter.clone())),
-                Err(err) => log::warn!("no askpass: cannot find the Canopy executable: {err}"),
+            let askpass = askpass(flatpak.as_ref(), prompter.clone());
+            match askpass {
+                Ok(askpass) => ops = ops.with_askpass(askpass),
+                Err(err) => log::warn!("no askpass: {err}"),
             }
             app.manage(prompter);
             app.manage(AppState::new(git, ops, repos));
@@ -127,4 +134,22 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");
+}
+
+/// Builds the askpass for Git. In a Flatpak, Git on the host starts Canopy
+/// through `flatpak run` (see [`Askpass::flatpak`]).
+#[cfg(unix)]
+fn askpass(flatpak: Option<&Flatpak>, prompter: Arc<UiPrompter>) -> std::io::Result<Askpass> {
+    let exe = std::env::current_exe()?;
+    match flatpak {
+        Some(flatpak) => Askpass::flatpak(flatpak.shared_dir()?, flatpak.app_id()?, &exe, prompter),
+        None => Ok(Askpass::new(exe, prompter)),
+    }
+}
+
+/// Builds the askpass for Git. A Flatpak exists only on Linux, so other
+/// platforms always use the normal askpass.
+#[cfg(not(unix))]
+fn askpass(_flatpak: Option<&Flatpak>, prompter: Arc<UiPrompter>) -> std::io::Result<Askpass> {
+    Ok(Askpass::new(std::env::current_exe()?, prompter))
 }
