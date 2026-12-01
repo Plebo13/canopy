@@ -288,9 +288,11 @@ Limits (later work):
 - [ ] Theme toggle: light, dark, system. Saved in local storage.
 - [ ] Keyboard shortcuts for all primary actions, listed in a help overlay.
       Every action can be reached with the keyboard only.
-- [ ] Release workflow on version tags: Windows (MSI and NSIS), macOS (DMG,
-      Intel and Apple Silicon), Linux (deb, rpm, AppImage), Flatpak manifest.
-      Bundles are unsigned (see the decisions).
+- [x] Release workflow on version tags: Windows (MSI and NSIS), macOS (DMG,
+      Intel and Apple Silicon), Linux (deb, rpm, AppImage). A tag `v*` creates
+      a draft release. A manual run or a pull request is a dry run with
+      workflow artifacts. Bundles are unsigned (see the decisions).
+      macOS has one DMG per architecture, not a universal DMG.
 - [ ] Flatpak: Git runs on the host with `flatpak-spawn --host`, and the
       askpass bridge works through the shared runtime folder (see
       [architecture.md](architecture.md#flatpak)).
