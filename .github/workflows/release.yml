@@ -142,7 +142,8 @@ jobs:
     name: Build (flatpak-x86_64)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      # Pinned by digest. To update: docker buildx imagetools inspect ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:78d76be2bc92dec9f793c5183e3a0fe0b6b04c2827d8ed2c5425d9643b5eab98
       options: --privileged
     steps:
       - name: Check out
