@@ -255,7 +255,7 @@ Limits (later work):
 - Clone has no options (depth, branch, submodules).
 - The process tree test runs only on macOS and Linux. On Windows,
   `taskkill` stops the tree, but no test checks it yet.
-- The askpass bridge in the Flatpak is not done. Phase 6 adds it.
+- The askpass bridge in the Flatpak was not done. Phase 6 added it.
 
 ## Phase 5: Blame, file history and conflicts
 
@@ -288,6 +288,11 @@ Limits (later work):
 - [ ] Theme toggle: light, dark, system. Saved in local storage.
 - [ ] Keyboard shortcuts for all primary actions, listed in a help overlay.
       Every action can be reached with the keyboard only.
+- [x] Flatpak: Git runs on the host with `flatpak-spawn --host`, with every
+      variable passed with `--env=` or `--unset-env=`, and with askpass
+      through a script in `$XDG_RUNTIME_DIR/app/<app-id>/` (see
+      [architecture.md](architecture.md#flatpak)). Not tested in a real
+      Flatpak yet (see the bug list).
 - [x] Release workflow on version tags: Windows (MSI and NSIS), macOS (DMG,
       Intel and Apple Silicon), Linux (deb, rpm, AppImage). A tag `v*` creates
       a draft release. A manual run or a pull request is a dry run with
@@ -382,6 +387,10 @@ No test reaches the internet: LFS tests use a local remote.
       successful check.
 - [x] History: the details cache removed the oldest entry, not the least
       recently used one. Fixed with `LruCache`.
+- [x] Flatpak: `GitCli` ran Git in the sandbox, without the user's setup,
+      and askpass could not work. Git now runs on the host.
+- [ ] Check the Flatpak on a Linux desktop by hand: Git on the host, askpass
+      for HTTPS and SSH, and cancel of a fetch that waits for a prompt.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
       builds ran on these OSes.
 

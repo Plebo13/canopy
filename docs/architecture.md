@@ -259,7 +259,7 @@ Canopy works like Fork: it lists repositories that already exist on disk.
 ### Credentials for fetch, pull, push and clone
 
 Status: decided in phase 0, implemented in phase 4 (`src-tauri/src/git/askpass.rs`,
-`src-tauri/src/prompts.rs`). Flatpak follows in phase 6.
+`src-tauri/src/prompts.rs`). The Flatpak part is implemented in phase 6.
 
 Goal: authentication works as in the terminal. Canopy never stores, caches or
 logs a credential.
@@ -338,7 +338,7 @@ Git a terminal: `stdin` is closed and `GIT_TERMINAL_PROMPT=0` stays set.
   `taskkill /T /F` while Git still runs, because Windows finds the children
   through their parent. A job object would need `unsafe` code, which this
   crate forbids. A test on macOS and Linux checks that a hook's child process
-  stops.
+  stops. For the Flatpak, see below.
 
 #### Environment of a GUI app
 
@@ -350,21 +350,95 @@ A setting for the Git executable path follows if users need it.
 
 #### Flatpak
 
+Status: implemented in phase 6 (`src-tauri/src/git/flatpak.rs`,
+`src-tauri/src/git/cli.rs`, `src-tauri/src/git/askpass.rs`). Not tested in a
+real Flatpak yet.
+
 Decided: the Flatpak runs the host's Git, not a bundled Git.
 
-- Git commands run as `flatpak-spawn --host git ...`. The manifest needs
-  `--talk-name=org.freedesktop.Flatpak` and access to the home folder. This
-  removes the sandbox, but credential helpers, `ssh`, hooks and signing on the
-  host work as in the terminal.
-- If the host has no Git, Canopy shows the normal "Git not found" message.
+- Canopy is in a Flatpak when `/.flatpak-info` exists. Canopy reads the app
+  ID from the key `name` in the group `[Application]` of this file. Outside a
+  Flatpak, nothing changes.
+- Git commands run as `flatpak-spawn --host --watch-bus ... git <args>`. The
+  manifest needs `--talk-name=org.freedesktop.Flatpak` and access to the home
+  folder. This removes the sandbox, but credential helpers, `ssh`, hooks and
+  signing on the host work as in the terminal.
 - `flatpak-spawn --host` does not pass the app's environment. Canopy passes
-  each variable it sets (for example `GIT_LITERAL_PATHSPECS` and the askpass
-  variables) with `--env=`.
-- The host Git cannot start `/app/bin/canopy` as askpass. Canopy writes a
-  small askpass script into `$XDG_RUNTIME_DIR/app/<app-id>/`, a folder that
-  the host and the app share. The script runs
-  `flatpak run --command=canopy <app-id>` with the prompt. The askpass socket
-  is in the same shared folder. Phase 6 checks this on a real Linux desktop.
+  each variable that it sets with `--env=NAME=VALUE`, for example
+  `GIT_TERMINAL_PROMPT`, `GIT_LITERAL_PATHSPECS` and the askpass variables.
+  Canopy passes each variable that it removes (`GIT_DIR`, `GIT_WORK_TREE`,
+  `GIT_INDEX_FILE`) with `--unset-env=NAME`.
+- The arguments stay an array, and each option is one argument.
+  `flatpak-spawn` reads the leading arguments that start with `-` as its own
+  options. The first other argument is `git`. So Git's arguments are never
+  read as options of `flatpak-spawn`.
+- The repository folder goes to the host with `--directory=`. The path must
+  be the same in the sandbox and on the host. This is true for folders in the
+  home folder.
+- The command log shows Git's arguments, not the `flatpak-spawn` arguments.
+- For `--unset-env`, `flatpak-spawn` runs the command through `/usr/bin/env`
+  on the host. If the host has no Git, `env` exits with code 127. Canopy shows
+  this as the normal "Git not found" message. If `flatpak-spawn` is missing,
+  the message names `flatpak-spawn`.
+- Cancel kills `flatpak-spawn` like any Git process. Because of
+  `--watch-bus`, the Flatpak session helper on the host then sends `SIGINT` to
+  the process group of the host command. This stops Git, `ssh` and the
+  helpers on the host.
+
+Askpass in the Flatpak:
+
+- The host Git cannot start `/app/bin/canopy`. For each network operation,
+  Canopy makes a new folder with mode `0700` in
+  `$XDG_RUNTIME_DIR/app/<app-id>/`. Flatpak shows this folder at the same
+  path in the sandbox and on the host.
+- The folder holds the askpass socket and this script (mode `0700`):
+
+  ```sh
+  #!/bin/sh
+  exec flatpak run --command=canopy <app-id> "$@"
+  ```
+
+- `GIT_ASKPASS` and `SSH_ASKPASS` point to the script, with the same rules as
+  outside the Flatpak. Git starts the script with the prompt. `flatpak run`
+  starts a second instance of the app, which runs as the askpass client.
+- The one-time token is not in the script. It goes to Git with `--env=`, and
+  `flatpak run` passes the environment to the app.
+- The app ID and the command name go into the script. Canopy accepts only
+  letters, digits, `.`, `_` and `-` in them, and no `-` at the start.
+  Otherwise Canopy runs without askpass and logs a warning.
+- The folder is removed when the operation ends.
+
+What was checked:
+
+- The source code of `flatpak-spawn` (flatpak-xdg-utils): the option parsing,
+  `--unset-env` through `/usr/bin/env -u`, and the retry without
+  `--watch-bus` for an old session helper.
+- The source code of the Flatpak session helper: the host command runs in its
+  own session and process group. With `--watch-bus`, the helper calls
+  `killpg(pid, SIGINT)` when `flatpak-spawn` leaves the session bus.
+- The source code of `flatpak run`: the arguments after the app ID go to the
+  command without changes. The environment goes to the app, except a fixed
+  list (for example `PATH`, `LD_*`, `TMPDIR`, `XDG_RUNTIME_DIR`).
+- Unit tests check the `flatpak-spawn` arguments and environment, the exit
+  code 127, the command log, the script, and the folder modes.
+- An integration test runs real Git with the script and a fake `flatpak`
+  program that starts the Canopy executable. The prompts reach the UI side.
+- Not checked: a real Flatpak on a Linux desktop. Do this with the Flatpak
+  manifest of the release workflow.
+
+Limits:
+
+- A background job in a hook script does not stop on `SIGINT`, because a
+  non-interactive shell ignores `SIGINT` for background jobs.
+- If the session helper does not support `--watch-bus` (very old Flatpak),
+  `flatpak-spawn` runs without it. Then cancel does not stop Git on the host.
+- The `--env=` arguments, with the one-time token, are visible in the process
+  list of the host. The token alone is not sufficient: the socket is in a
+  `0700` folder in the user's `$XDG_RUNTIME_DIR`.
+- In the sandbox, `XDG_RUNTIME_DIR` is always `/run/user/<uid>`. If the host
+  uses a different folder, the host Git cannot find the script.
+- The effective-config view shows the environment of the sandbox. Git on the
+  host gets the environment of the user session, plus the variables above.
 
 #### Tests
 
