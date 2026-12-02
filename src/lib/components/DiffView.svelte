@@ -2,7 +2,10 @@
   import type { DiffLine, FileDiff } from '../api/diff'
   import type { FileChange } from '../api/history'
   import { hunkHeader, toSplitRows } from '../diff'
+  import { highlightDiff } from '../highlight'
+  import { FileLanguage } from '../stores/language.svelte'
   import { settings } from '../stores/settings.svelte'
+  import HighlightedText from './HighlightedText.svelte'
 
   let {
     file,
@@ -19,6 +22,14 @@
     /** Opens the blame of the file, if set. */
     onblame?: (path: string) => void
   } = $props()
+
+  const fileLanguage = new FileLanguage()
+  $effect(() => {
+    void fileLanguage.load(file?.path ?? null)
+  })
+  const tokens = $derived(
+    diff && !diff.binary ? highlightDiff(diff.hunks, fileLanguage.language) : null,
+  )
 
   const sign = (line: DiffLine) =>
     line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' '
@@ -75,10 +86,10 @@
                     <span class="no">{line.oldLine ?? ''}</span>
                     <span class="no">{line.newLine ?? ''}</span>
                     <span class="text">
-                      <span class="sign">{sign(line)}</span>{line.text}{#if line.noNewline}<span
-                          class="eof"
-                          title="No newline at end of file"
-                        >
+                      <span class="sign">{sign(line)}</span><HighlightedText
+                        text={line.text}
+                        tokens={tokens?.[h][i]}
+                      />{#if line.noNewline}<span class="eof" title="No newline at end of file">
                           ⏎̸
                         </span>{/if}
                     </span>
@@ -89,13 +100,23 @@
                   <div class="row split-row">
                     {#if row.left}
                       <span class="no {row.left.kind}">{row.left.oldLine}</span>
-                      <span class="text {row.left.kind}">{row.left.text}</span>
+                      <span class="text {row.left.kind}">
+                        <HighlightedText
+                          text={row.left.text}
+                          tokens={row.leftIndex === null ? null : tokens?.[h][row.leftIndex]}
+                        />
+                      </span>
                     {:else}
                       <span class="no empty"></span><span class="text empty"></span>
                     {/if}
                     {#if row.right}
                       <span class="no {row.right.kind}">{row.right.newLine}</span>
-                      <span class="text {row.right.kind}">{row.right.text}</span>
+                      <span class="text {row.right.kind}">
+                        <HighlightedText
+                          text={row.right.text}
+                          tokens={row.rightIndex === null ? null : tokens?.[h][row.rightIndex]}
+                        />
+                      </span>
                     {:else}
                       <span class="no empty"></span><span class="text empty"></span>
                     {/if}

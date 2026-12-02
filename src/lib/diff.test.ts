@@ -59,3 +59,21 @@ describe('hunkHeader', () => {
     expect(hunkHeader(hunk([]))).toBe('@@ -1,3 +1,4 @@')
   })
 })
+
+describe('toSplitRows indexes', () => {
+  it('gives the index of each line in the hunk', () => {
+    const h = hunk([
+      line('context', 'a'),
+      line('removed', 'b'),
+      line('removed', 'c'),
+      line('added', 'B'),
+      line('context', 'd'),
+    ])
+    expect(toSplitRows(h).map((r) => [r.leftIndex, r.rightIndex])).toEqual([
+      [0, 0],
+      [1, 3],
+      [2, null],
+      [4, 4],
+    ])
+  })
+})

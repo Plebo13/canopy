@@ -347,7 +347,7 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       option. It replaces the inline conflict editor of phase 5.
 - [ ] External merge tool (decision 11): `git mergetool --no-prompt -- <path>`
       through the command layer, with the user's `merge.tool` setup.
-- [ ] Syntax highlighting (decision 13) in diffs, file views and the merge
+- [x] Syntax highlighting (decision 13) in diffs, file views and the merge
       editor, for a fixed set of languages. A setting turns it off.
 - [ ] File tree at a commit (moved from "Later", decision 13): browse the
       folders of a commit, open a file, then History or Blame.

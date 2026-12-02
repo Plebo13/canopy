@@ -2,6 +2,7 @@
   import type { Extension } from '@codemirror/state'
   import { untrack } from 'svelte'
   import { openModal } from '../focus'
+  import { canHighlight } from '../highlight'
   import { alignLine, anchors, type Pick } from '../mergeEditor'
   import {
     createResultPane,
@@ -127,10 +128,22 @@
     }
   })
 
-  // A language extension for the file, when one is given (issue SH-1).
+  // A language extension for the file, when one is given (issue SH-1). It is
+  // not set for a file that is too large to highlight, and it is taken away
+  // when the setting is turned off.
   $effect(() => {
     const current = panes
-    if (!current || !language) return
+    if (!current) return
+    const m = model
+    const size = Math.max(
+      m?.left.text.length ?? 0,
+      m?.right.text.length ?? 0,
+      m?.base?.text.length ?? 0,
+    )
+    if (!language || !canHighlight(size)) {
+      for (const pane of visible(current)) pane.setLanguage([])
+      return
+    }
     let cancelled = false
     void language(resolution.path.path)
       .then((ext) => {

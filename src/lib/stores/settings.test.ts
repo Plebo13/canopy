@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyTheme, loadTheme, settings } from './settings.svelte'
+import { applyTheme, loadSyntaxHighlighting, loadTheme, settings } from './settings.svelte'
 
 const { setTheme, getCurrentWindow } = vi.hoisted(() => {
   const setTheme = vi.fn()
@@ -142,5 +142,42 @@ describe('theme setting', () => {
     settings.theme = 'light'
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(localStorage.getItem(KEY)).toBe('light')
+  })
+})
+
+describe('syntax highlighting setting', () => {
+  const KEY = 'canopy.syntaxHighlighting'
+  beforeEach(() => localStorage.clear())
+
+  it('is on by default and when the saved value is not "off"', () => {
+    expect(loadSyntaxHighlighting()).toBe(true)
+    localStorage.setItem(KEY, 'on')
+    expect(loadSyntaxHighlighting()).toBe(true)
+    localStorage.setItem(KEY, 'garbage')
+    expect(loadSyntaxHighlighting()).toBe(true)
+  })
+
+  it('loads a saved off', () => {
+    localStorage.setItem(KEY, 'off')
+    expect(loadSyntaxHighlighting()).toBe(false)
+  })
+
+  it('saves the choice', () => {
+    settings.syntaxHighlighting = false
+    expect(localStorage.getItem(KEY)).toBe('off')
+    expect(loadSyntaxHighlighting()).toBe(false)
+    settings.syntaxHighlighting = true
+    expect(localStorage.getItem(KEY)).toBe('on')
+    expect(settings.syntaxHighlighting).toBe(true)
+  })
+
+  it('keeps the choice for the session when storage fails', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    settings.syntaxHighlighting = false
+    expect(settings.syntaxHighlighting).toBe(false)
+    setItem.mockRestore()
+    settings.syntaxHighlighting = true
   })
 })

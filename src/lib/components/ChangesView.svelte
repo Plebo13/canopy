@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { repoPath } from '../api/worktree'
+  import { languageExtension } from '../languages'
   import type { Changes } from '../stores/changes.svelte'
   import { Resolution } from '../stores/resolution.svelte'
+  import { settings } from '../stores/settings.svelte'
   import CommitEditor from './CommitEditor.svelte'
   import ConflictCard from './ConflictCard.svelte'
   import FileStatusList from './FileStatusList.svelte'
@@ -73,7 +75,11 @@
 </div>
 
 {#if merging}
-  <MergeEditor resolution={merging} onclose={() => (merging = null)} />
+  <MergeEditor
+    resolution={merging}
+    onclose={() => (merging = null)}
+    language={settings.syntaxHighlighting ? languageExtension : undefined}
+  />
 {/if}
 
 <style>
