@@ -5,6 +5,7 @@ import {
   applyChanges,
   blockLineRanges,
   buildMergeModel,
+  conflictAtLine,
   isEditAllowed,
   mapPosition,
   nextPicks,
@@ -59,9 +60,12 @@ function take(
   return steps.reduce((s, [i, pick]) => takePick(model, s, i, pick).state, state)
 }
 
+const allowed = (state: MergeState, changes: Change[]) =>
+  isEditAllowed(state.blocks, (pos) => state.doc[pos], changes)
+
 /** Applies one change as a user edit, if it is allowed. */
 function type(state: MergeState, change: Change): MergeState {
-  expect(isEditAllowed(state, [change])).toBe(true)
+  expect(allowed(state, [change])).toBe(true)
   return applyChanges(state, [change])
 }
 
@@ -291,34 +295,26 @@ describe('edits by the user', () => {
     const state = buildMergeModel(merge).initial
     const [first, second] = state.blocks
     // Inside, over the whole block, and over a part of it.
-    expect(isEditAllowed(state, [{ from: first.from + 3, to: first.from + 3, insert: 'x' }])).toBe(
-      false,
-    )
-    expect(isEditAllowed(state, [{ from: first.from, to: first.to, insert: '' }])).toBe(false)
-    expect(isEditAllowed(state, [{ from: first.from - 2, to: first.from + 2, insert: '' }])).toBe(
-      false,
-    )
-    expect(isEditAllowed(state, [{ from: second.to - 4, to: second.to + 1, insert: '' }])).toBe(
-      false,
-    )
+    expect(allowed(state, [{ from: first.from + 3, to: first.from + 3, insert: 'x' }])).toBe(false)
+    expect(allowed(state, [{ from: first.from, to: first.to, insert: '' }])).toBe(false)
+    expect(allowed(state, [{ from: first.from - 2, to: first.from + 2, insert: '' }])).toBe(false)
+    expect(allowed(state, [{ from: second.to - 4, to: second.to + 1, insert: '' }])).toBe(false)
     // Text before the block must not glue to its first line, in either direction.
-    expect(isEditAllowed(state, [{ from: first.from, to: first.from, insert: 'x' }])).toBe(false)
-    expect(isEditAllowed(state, [{ from: first.from - 1, to: first.from, insert: '' }])).toBe(false)
-    expect(isEditAllowed(state, [{ from: first.from - 4, to: first.from, insert: 'x' }])).toBe(
-      false,
-    )
+    expect(allowed(state, [{ from: first.from, to: first.from, insert: 'x' }])).toBe(false)
+    expect(allowed(state, [{ from: first.from - 1, to: first.from, insert: '' }])).toBe(false)
+    expect(allowed(state, [{ from: first.from - 4, to: first.from, insert: 'x' }])).toBe(false)
   })
 
   it('lets the user work on the lines around an open conflict', () => {
     const state = buildMergeModel(merge).initial
     const first = state.blocks[0]
     // A new line in front of the conflict, and at its end.
-    expect(isEditAllowed(state, [{ from: first.from, to: first.from, insert: '\n' }])).toBe(true)
-    expect(isEditAllowed(state, [{ from: first.from, to: first.from, insert: 'new\n' }])).toBe(true)
-    expect(isEditAllowed(state, [{ from: first.to, to: first.to, insert: 'x' }])).toBe(true)
+    expect(allowed(state, [{ from: first.from, to: first.from, insert: '\n' }])).toBe(true)
+    expect(allowed(state, [{ from: first.from, to: first.from, insert: 'new\n' }])).toBe(true)
+    expect(allowed(state, [{ from: first.to, to: first.to, insert: 'x' }])).toBe(true)
     // The whole line before the conflict.
-    expect(isEditAllowed(state, [{ from: 0, to: first.from, insert: '' }])).toBe(true)
-    expect(isEditAllowed(state, [{ from: 0, to: 3, insert: 'start' }])).toBe(true)
+    expect(allowed(state, [{ from: 0, to: first.from, insert: '' }])).toBe(true)
+    expect(allowed(state, [{ from: 0, to: 3, insert: 'start' }])).toBe(true)
     // The conflict moves behind the new text.
     const moved = applyChanges(state, [{ from: first.from, to: first.from, insert: 'new\n' }])
     expect(moved.blocks[0].from).toBe(first.from + 4)
@@ -375,5 +371,15 @@ describe('scrolling', () => {
   it('does not fail without conflicts', () => {
     expect(alignLine(anchors([], 3), anchors([], 3), 1.5)).toBe(1.5)
     expect(alignLine([], [], 2)).toBe(2)
+  })
+})
+
+describe('conflictAtLine', () => {
+  it('finds the conflict of a line', () => {
+    const ranges = buildMergeModel(merge).left.ranges
+    expect(conflictAtLine(ranges, 0)).toBe(-1)
+    expect(conflictAtLine(ranges, 2)).toBe(0)
+    expect(conflictAtLine(ranges, 3)).toBe(-1)
+    expect(conflictAtLine(ranges, 4)).toBe(1)
   })
 })

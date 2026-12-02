@@ -196,15 +196,19 @@ export function mapPosition(pos: number, changes: readonly Change[], assoc: 1 | 
  * May the user make these changes? Open conflicts are read-only, and a change
  * must not join a line to the first line of one.
  */
-export function isEditAllowed(state: MergeState, changes: readonly Change[]): boolean {
-  for (const block of state.blocks) {
+export function isEditAllowed(
+  blocks: readonly Block[],
+  charAt: (pos: number) => string,
+  changes: readonly Change[],
+): boolean {
+  for (const block of blocks) {
     if (!isOpen(block)) continue
     for (const c of changes) {
       if (c.from < block.to && c.to > block.from) return false
       if (c.to === block.from) {
         // The change ends at the start of the block: it may add or remove whole lines only.
         if (c.insert !== '' && !c.insert.endsWith('\n')) return false
-        if (c.from < c.to && c.from > 0 && state.doc[c.from - 1] !== '\n') return false
+        if (c.from < c.to && c.from > 0 && charAt(c.from - 1) !== '\n') return false
       }
     }
   }
@@ -226,12 +230,21 @@ export function applyChanges(state: MergeState, changes: readonly Change[]): Mer
     at = c.to
   }
   doc += state.doc.slice(at)
-  const blocks = state.blocks.map((b) => {
+  return { doc, blocks: mapBlocks(state.blocks, changes) }
+}
+
+/** The blocks after the text changed. See `applyChanges`. */
+export function mapBlocks(blocks: readonly Block[], changes: readonly Change[]): Block[] {
+  return blocks.map((b) => {
     const from = mapPosition(b.from, changes, isOpen(b) ? 1 : -1)
     const to = Math.max(from, mapPosition(b.to, changes, -1))
     return { ...b, from, to }
   })
-  return { doc, blocks }
+}
+
+/** The conflict that has `line` in a pane, or -1. */
+export function conflictAtLine(ranges: readonly LineRange[], line: number): number {
+  return ranges.findIndex((r) => line >= r.from && line < r.to)
 }
 
 /** The lines of each conflict in the result, from the offsets. */
