@@ -28,6 +28,14 @@
   </div>
   <button
     class="toggle"
+    aria-pressed={settings.syntaxHighlighting}
+    title="Colour the code in diffs, blame and the merge editor"
+    onclick={() => (settings.syntaxHighlighting = !settings.syntaxHighlighting)}
+  >
+    Syntax highlighting
+  </button>
+  <button
+    class="toggle"
     aria-pressed={commandLog.open}
     title="Show or hide the command log ({shortcutLabel('command-log')})"
     onclick={() => (commandLog.open = !commandLog.open)}

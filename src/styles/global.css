@@ -70,6 +70,17 @@
   --lane-6: #b0286e;
   --lane-7: #6b6b00;
   --lane-8: #b42a25;
+
+  /* Syntax highlighting. Each colour has at least 4.5:1 contrast on the page,
+     the surface, the added and removed lines and the merge editor blocks. */
+  --tok-keyword: #a626a4;
+  --tok-string: #0b6e4f;
+  --tok-number: #1f5fbf;
+  --tok-comment: #59636e;
+  --tok-type: #8a4b00;
+  --tok-function: #0a5f8a;
+  --tok-property: #7a3e9d;
+  --tok-meta: #a0360f;
 }
 
 :root[data-theme='dark'] {
@@ -118,6 +129,15 @@
   --lane-6: #f070b0;
   --lane-7: #c8c84f;
   --lane-8: #f57b75;
+
+  --tok-keyword: #d99cf0;
+  --tok-string: #8fd4a6;
+  --tok-number: #8db8ff;
+  --tok-comment: #9aa1ab;
+  --tok-type: #e0b060;
+  --tok-function: #6ccbe8;
+  --tok-property: #c4a3f2;
+  --tok-meta: #f09a78;
 }
 
 *,
@@ -150,4 +170,70 @@ code,
 pre,
 kbd {
   font-family: var(--font-mono);
+}
+
+/* Syntax highlighting. The classes come from `classHighlighter` in
+   @lezer/highlight. Diffs, blame and the merge editor all use them. */
+.tok-keyword,
+.tok-bool,
+.tok-atom,
+.tok-heading {
+  color: var(--tok-keyword);
+}
+
+.tok-string,
+.tok-string2,
+.tok-inserted {
+  color: var(--tok-string);
+}
+
+.tok-number,
+.tok-literal,
+.tok-link,
+.tok-url {
+  color: var(--tok-number);
+}
+
+.tok-comment {
+  color: var(--tok-comment);
+  font-style: italic;
+}
+
+.tok-typeName,
+.tok-className,
+.tok-namespace {
+  color: var(--tok-type);
+}
+
+.tok-variableName.tok-definition,
+.tok-macroName {
+  color: var(--tok-function);
+}
+
+.tok-propertyName,
+.tok-labelName {
+  color: var(--tok-property);
+}
+
+.tok-meta {
+  color: var(--tok-meta);
+}
+
+.tok-invalid,
+.tok-deleted {
+  color: var(--color-danger);
+}
+
+.tok-heading,
+.tok-strong {
+  font-weight: 600;
+}
+
+.tok-emphasis {
+  font-style: italic;
+}
+
+.tok-link,
+.tok-url {
+  text-decoration: underline;
 }

@@ -550,6 +550,47 @@ server on `127.0.0.1`. No test reaches the internet.
   reads at most 100,000 lines and stops Git after that. Each commit is sent
   once; lines refer to it by index. `blame.ignoreRevsFile` applies.
 
+### Syntax highlighting
+
+Diffs, the blame view and the merge editor colour code with one engine: the
+Lezer parsers that CodeMirror 6 uses (`@codemirror/language`,
+`@lezer/highlight` and one `@codemirror/lang-*` package per language).
+
+- `src/lib/languages.ts` maps a file extension to a language id
+  (`languageIdForPath`). The set is fixed: JavaScript, JSX, TypeScript, TSX,
+  Rust, Python, JSON, CSS, HTML, Markdown, YAML, C and C++ (one parser), Java
+  and Go. A new language needs its own issue. An unknown extension, or a name
+  without one, shows plain text.
+- Each language loads with a dynamic `import()` (`loadLanguage`) the first
+  time a file needs it. The start bundle does not contain the parsers. Each
+  language loads once. `FileLanguage`
+  (`src/lib/stores/language.svelte.ts`) holds the language of one view and
+  ignores a load that a newer file replaced.
+- `highlightLines` and `highlightDiff` (`src/lib/highlight.ts`) are pure.
+  They parse the text and return lines of tokens: `{ text, classes }`.
+  A component renders each token as a text span with a class. File content
+  never goes into `{@html}`, so it cannot add markup.
+- The classes are the `tok-*` names of `classHighlighter`. The colours are
+  the variables `--tok-*` in `src/styles/global.css`, for light and dark.
+  Each colour has at least 4.5:1 contrast on the normal, added and removed
+  line backgrounds and on the merge editor blocks. The merge editor uses the
+  same classes through `syntaxHighlighting(classHighlighter)`.
+- **Diff limit.** A hunk shows only a part of a file. `highlightDiff` parses
+  the old side of each hunk (context and removed lines) and the new side
+  (context and added lines) as two separate texts. A hunk that starts inside
+  a block comment or a multi-line string can show wrong colours, because the
+  parser did not see the start. Blame parses the whole file, so it does not
+  have this limit.
+- **Size limits.** A text of more than 1,000,000 characters is not
+  highlighted (a whole diff, the blame lines, or a side of the merge
+  editor). A line of more than 2,000 characters shows as plain text. Such a
+  line is parsed as an empty line, so the others keep their colours.
+- The setting "Syntax highlighting" is on by default. It is in the status
+  bar and in local storage (`canopy.syntaxHighlighting`). When it is off, no
+  parser loads.
+- The parse runs on the UI thread, once for each diff or blame. The size
+  limit keeps it short.
+
 ### Conflict editor
 
 - `conflict_file` reads the three versions from the index stages
@@ -587,7 +628,9 @@ server on `127.0.0.1`. No test reaches the internet.
   steps. Resolve is possible when no conflict is open. "Stage with markers"
   asks first. Cancel asks first when the user changed something.
 - `MergeEditor` has a `language` property for a CodeMirror language
-  extension. Syntax highlighting (issue SH-1) uses it later.
+  extension. `ChangesView` gives it `languageExtension` (see "Syntax
+  highlighting"). The panes get the extension in a compartment, so turning
+  the setting off takes it away at once.
 - Saving writes the file through the command layer (operation `resolve`);
   "mark resolved" also runs `git add`. Staging a file with markers asks
   first.

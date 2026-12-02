@@ -4,6 +4,10 @@ import type { DiffLine, Hunk } from './api/diff'
 export interface SplitRow {
   left: DiffLine | null
   right: DiffLine | null
+  /** The index of `left` in `hunk.lines`, or `null` where it has no line. */
+  leftIndex: number | null
+  /** The index of `right` in `hunk.lines`, or `null` where it has no line. */
+  rightIndex: number | null
 }
 
 /**
@@ -13,29 +17,36 @@ export interface SplitRow {
  */
 export function toSplitRows(hunk: Hunk): SplitRow[] {
   const rows: SplitRow[] = []
-  let removed: DiffLine[] = []
-  let added: DiffLine[] = []
+  let removed: number[] = []
+  let added: number[] = []
 
   const flush = () => {
     for (let i = 0; i < Math.max(removed.length, added.length); i++) {
-      rows.push({ left: removed[i] ?? null, right: added[i] ?? null })
+      const leftIndex = removed[i] ?? null
+      const rightIndex = added[i] ?? null
+      rows.push({
+        left: leftIndex === null ? null : hunk.lines[leftIndex],
+        right: rightIndex === null ? null : hunk.lines[rightIndex],
+        leftIndex,
+        rightIndex,
+      })
     }
     removed = []
     added = []
   }
 
-  for (const line of hunk.lines) {
+  hunk.lines.forEach((line, index) => {
     if (line.kind === 'context') {
       flush()
-      rows.push({ left: line, right: line })
+      rows.push({ left: line, right: line, leftIndex: index, rightIndex: index })
     } else if (line.kind === 'removed') {
       // A removed line after added lines starts a new change block.
       if (added.length > 0) flush()
-      removed.push(line)
+      removed.push(index)
     } else {
-      added.push(line)
+      added.push(index)
     }
-  }
+  })
   flush()
   return rows
 }

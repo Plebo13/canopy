@@ -9,6 +9,7 @@ export type Theme = 'light' | 'dark' | 'system'
 export const THEMES: readonly Theme[] = ['light', 'dark', 'system']
 
 const DIFF_MODE_KEY = 'canopy.diffMode'
+const SYNTAX_HIGHLIGHTING_KEY = 'canopy.syntaxHighlighting'
 // index.html reads this key too, to set the theme before the first paint.
 const THEME_KEY = 'canopy.theme'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
@@ -18,6 +19,15 @@ function loadDiffMode(): DiffMode {
     return localStorage.getItem(DIFF_MODE_KEY) === 'split' ? 'split' : 'inline'
   } catch {
     return 'inline'
+  }
+}
+
+/** Read the saved syntax highlighting choice. It is on unless it was turned off. */
+export function loadSyntaxHighlighting(): boolean {
+  try {
+    return localStorage.getItem(SYNTAX_HIGHLIGHTING_KEY) !== 'off'
+  } catch {
+    return true
   }
 }
 
@@ -55,6 +65,7 @@ export function applyWindowTheme(theme: Theme): void {
 class Settings {
   #theme = $state<Theme>(loadTheme())
   #diffMode = $state<DiffMode>(loadDiffMode())
+  #syntaxHighlighting = $state(loadSyntaxHighlighting())
 
   get theme(): Theme {
     return this.#theme
@@ -88,6 +99,20 @@ class Settings {
     this.#diffMode = mode
     try {
       localStorage.setItem(DIFF_MODE_KEY, mode)
+    } catch {
+      // Storage can be unavailable; the setting then lasts for this session.
+    }
+  }
+
+  /** Colour the code in diffs, blame and the merge editor. On by default. */
+  get syntaxHighlighting(): boolean {
+    return this.#syntaxHighlighting
+  }
+
+  set syntaxHighlighting(on: boolean) {
+    this.#syntaxHighlighting = on
+    try {
+      localStorage.setItem(SYNTAX_HIGHLIGHTING_KEY, on ? 'on' : 'off')
     } catch {
       // Storage can be unavailable; the setting then lasts for this session.
     }

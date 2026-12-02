@@ -3,7 +3,10 @@
   import type { PatchAction } from '../api/worktree'
   import { lineKey } from '../changes'
   import { hunkHeader } from '../diff'
+  import { highlightDiff } from '../highlight'
   import type { Changes } from '../stores/changes.svelte'
+  import { FileLanguage } from '../stores/language.svelte'
+  import HighlightedText from './HighlightedText.svelte'
 
   let {
     changes,
@@ -19,6 +22,13 @@
 
   const item = $derived(changes.focused)
   const diff = $derived(changes.diff)
+  const fileLanguage = new FileLanguage()
+  $effect(() => {
+    void fileLanguage.load(item?.entry.path ?? null)
+  })
+  const tokens = $derived(
+    diff && !diff.binary ? highlightDiff(diff.hunks, fileLanguage.language) : null,
+  )
   const staged = $derived(item?.area === 'staged')
   /** Hunk and line actions need a diff that the backend can rebuild exactly. */
   const partsDisabledReason = $derived.by(() => {
@@ -180,10 +190,10 @@
                   <span class="no">{line.oldLine ?? ''}</span>
                   <span class="no">{line.newLine ?? ''}</span>
                   <span class="text">
-                    <span class="sign">{sign(line)}</span>{line.text}{#if line.noNewline}<span
-                        class="eof"
-                        title="No newline at end of file"
-                      >
+                    <span class="sign">{sign(line)}</span><HighlightedText
+                      text={line.text}
+                      tokens={tokens?.[h][i]}
+                    />{#if line.noNewline}<span class="eof" title="No newline at end of file">
                         ⏎̸
                       </span>{/if}
                   </span>
