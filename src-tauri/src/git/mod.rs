@@ -41,6 +41,7 @@ pub use file_log::{FileCommit, FileLogPage, FileLogStream};
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogScope, LogStream, RefKind, RefLabel,
 };
+pub(crate) use observe::Recorder;
 pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
 pub use patch::{Direction, HunkRange, HunkSelection, RawPatch};
 pub use path::RepoPath;

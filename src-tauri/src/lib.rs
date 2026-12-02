@@ -6,6 +6,7 @@ pub mod git;
 pub mod journal;
 #[cfg(target_os = "macos")]
 mod menu;
+pub mod open;
 pub mod paths;
 pub mod prompts;
 pub mod repos;
@@ -132,6 +133,7 @@ pub fn run() {
             commands::files::resolve_side,
             commands::files::continue_sequence,
             commands::files::open_merge_tool,
+            commands::open::open_in,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");
