@@ -596,10 +596,16 @@ through a shell, and each start shows in the command log.
   web view cannot open paths or URLs itself. On Linux, "select the file"
   uses `org.freedesktop.FileManager1`. If that fails (for example in the
   Flatpak), it opens the folder through the OpenURI portal.
-- The default program does not open files that the OS would run: programs,
-  scripts, installers and links (`EXECUTABLE_TYPES`, for example `.exe`,
-  `.bat`, `.app`, `.command`, `.desktop`, `.sh`). The UI shows an error that
-  tells the user to use the file manager.
+- The default program does not open files that the OS would run. The UI
+  shows an error that tells the user to use the file manager. Canopy refuses:
+  - Files of a type in `EXECUTABLE_TYPES` (any case): programs, scripts,
+    installers and links. For example Windows `.exe`, `.bat`, `.ps1`,
+    `.py`, `.msh`, `.library-ms`; macOS `.app`, `.command`, `.prefPane`,
+    `.kext`; Linux `.desktop`, `.sh`.
+  - On Windows, also each type in `PATHEXT`.
+  - On macOS and Linux, a file with any execute bit, whatever its name.
+    Git keeps this bit (mode 100755), so a cloned repository can set it,
+    and macOS runs such a file in Terminal when it opens it.
 - `command` is the user's setting from the frontend: the editor command
   (required for `editor`) or the terminal command (optional for
   `terminal`). It is ignored for the other targets. The backend does not

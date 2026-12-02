@@ -219,7 +219,7 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
         }),
         Target::DefaultApp => {
             let item = item.unwrap_or_else(|| root.clone());
-            if is_executable_type(&item) {
+            if is_executable_type(&item) || has_execute_bit(&item) {
                 return Err(OpenError::Executable(display(&item)));
             }
             Ok(Action::OpenDefault(item))
@@ -455,8 +455,35 @@ const EXECUTABLE_TYPES: &[&str] = &[
     "vbe",
     "wsf",
     "wsh",
+    "ws",
+    "wsc",
+    "sct",
+    "scf",
+    "vb",
     "ps1",
+    "psm1",
+    "psd1",
+    "msh",
+    "msh1",
+    "msh2",
+    "mshxml",
+    "msh1xml",
+    "msh2xml",
+    "py",
+    "pyw",
+    "pyc",
+    "pyz",
+    "pl",
+    "rb",
     "reg",
+    "inf",
+    "chm",
+    "hlp",
+    "gadget",
+    "jnlp",
+    "library-ms",
+    "search-ms",
+    "xll",
     "application",
     "appref-ms",
     "settingcontent-ms",
@@ -474,6 +501,15 @@ const EXECUTABLE_TYPES: &[&str] = &[
     "fileloc",
     "webloc",
     "inetloc",
+    "prefpane",
+    "saver",
+    "kext",
+    "bundle",
+    "plugin",
+    "qlgenerator",
+    "mdimporter",
+    "wdgt",
+    "osax",
     // Linux and all
     "desktop",
     "appimage",
@@ -481,11 +517,23 @@ const EXECUTABLE_TYPES: &[&str] = &[
     "sh",
 ];
 
-/// The file has a type from [`EXECUTABLE_TYPES`] (any case).
+/// The file has a type from [`EXECUTABLE_TYPES`], or on Windows a type
+/// from `PATHEXT` (any case).
 fn is_executable_type(path: &Path) -> bool {
-    path.extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|ext| EXECUTABLE_TYPES.iter().any(|t| t.eq_ignore_ascii_case(ext)))
+    let Some(ext) = path.extension().and_then(OsStr::to_str) else {
+        return false;
+    };
+    EXECUTABLE_TYPES.iter().any(|t| t.eq_ignore_ascii_case(ext))
+        || path_extensions()
+            .iter()
+            .any(|e| e[1..].eq_ignore_ascii_case(ext))
+}
+
+/// On macOS and Linux: `path` is a file with an execute bit. The OS can run
+/// such a file when it opens it (macOS runs it in Terminal), whatever its
+/// name. Git keeps this bit (mode 100755), so a cloned repository can set it.
+fn has_execute_bit(path: &Path) -> bool {
+    cfg!(unix) && is_program(path)
 }
 
 fn display(path: &Path) -> String {
@@ -1237,6 +1285,60 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn the_default_program_does_not_open_more_types_in_any_case() {
+        let (_dir, repo) = repo();
+        let names = ["a.PyW", "Pane.prefPane", "q.library-MS", "m.MSH2XML"];
+        for name in names {
+            std::fs::write(repo.join(name), "").unwrap();
+        }
+        let launcher = FakeLauncher::default();
+        for name in names {
+            let result = plan(
+                &launcher,
+                Os::MacOs,
+                &request(&repo, Target::DefaultApp, Some(name), None),
+            );
+            assert!(matches!(result, Err(OpenError::Executable(_))), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_default_program_does_not_open_files_with_an_execute_bit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_dir, repo) = repo();
+        let file = repo.join("docs-readme");
+        std::fs::write(&file, "#!/bin/sh\necho hi\n").unwrap();
+        let launcher = FakeLauncher::default();
+        let plan_for = || {
+            plan(
+                &launcher,
+                Os::MacOs,
+                &request(&repo, Target::DefaultApp, Some("docs-readme"), None),
+            )
+        };
+
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(plan_for(), Err(OpenError::Executable(_))));
+        // Any one execute bit is enough.
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644 | 0o001)).unwrap();
+        assert!(matches!(plan_for(), Err(OpenError::Executable(_))));
+
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(plan_for(), Ok(Action::OpenDefault(file.clone())));
+        // A folder has execute bits too, but it is not a program.
+        assert_eq!(
+            plan(
+                &launcher,
+                Os::MacOs,
+                &request(&repo, Target::DefaultApp, Some("src"), None),
+            ),
+            Ok(Action::OpenDefault(repo.join("src")))
+        );
     }
 
     // --- Command log ---
