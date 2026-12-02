@@ -246,7 +246,7 @@ fn isolated_cli(home: &Path) -> GitCli {
 }
 
 /// A path in the form Git config files expect: forward slashes on Windows.
-fn git_config_path(path: &Path) -> String {
+pub fn git_config_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
