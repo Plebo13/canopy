@@ -141,23 +141,26 @@ export function resolveConflict(segments: Segment[], index: number, choice: Choi
   })
 }
 
+/** The lines of one conflict with its markers, as Git wrote them. */
+export function conflictLines(s: Extract<Segment, { kind: 'conflict' }>): string[] {
+  const out: string[] = []
+  out.push(s.oursLabel ? `${'<'.repeat(SIZE)} ${s.oursLabel}` : '<'.repeat(SIZE))
+  out.push(...s.ours)
+  if (s.base !== null) {
+    out.push(s.baseLabel ? `${'|'.repeat(SIZE)} ${s.baseLabel}` : '|'.repeat(SIZE))
+    out.push(...s.base)
+  }
+  out.push('='.repeat(SIZE))
+  out.push(...s.theirs)
+  out.push(s.theirsLabel ? `${'>'.repeat(SIZE)} ${s.theirsLabel}` : '>'.repeat(SIZE))
+  return out
+}
+
 /** Writes the parts back to text. Unresolved conflicts keep their markers. */
 export function joinSegments(segments: Segment[]): string {
   const out: string[] = []
   for (const s of segments) {
-    if (s.kind === 'text') {
-      out.push(...s.lines)
-      continue
-    }
-    out.push(s.oursLabel ? `${'<'.repeat(SIZE)} ${s.oursLabel}` : '<'.repeat(SIZE))
-    out.push(...s.ours)
-    if (s.base !== null) {
-      out.push(s.baseLabel ? `${'|'.repeat(SIZE)} ${s.baseLabel}` : '|'.repeat(SIZE))
-      out.push(...s.base)
-    }
-    out.push('='.repeat(SIZE))
-    out.push(...s.theirs)
-    out.push(s.theirsLabel ? `${'>'.repeat(SIZE)} ${s.theirsLabel}` : '>'.repeat(SIZE))
+    out.push(...(s.kind === 'text' ? s.lines : conflictLines(s)))
   }
   return out.join('\n')
 }
