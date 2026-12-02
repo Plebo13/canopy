@@ -57,6 +57,76 @@ impl GitCli {
             Err(err) => Err(err),
         }
     }
+
+    /// The full hash of the commit that the pseudo ref `name` (for example
+    /// `MERGE_HEAD`) points to, or `None` if it does not exist.
+    ///
+    /// `git rev-parse MERGE_HEAD` also finds `refs/tags/MERGE_HEAD`,
+    /// `refs/heads/MERGE_HEAD` and so on when the pseudo ref does not exist,
+    /// and a fetch can bring such a tag. This function uses only the pseudo
+    /// ref. If a branch or tag with the same name makes the name ambiguous,
+    /// it fails with [`GitError::AmbiguousRef`].
+    pub async fn pseudo_ref_commit(
+        &self,
+        repo: &Path,
+        name: &str,
+    ) -> Result<Option<String>, GitError> {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_') {
+            return Err(GitError::InvalidArgument(format!(
+                "{name} is not a pseudo ref"
+            )));
+        }
+        // Prints the name itself for the pseudo ref, `refs/...` for a branch
+        // or tag, and nothing (exit code 0) if the name is ambiguous. Works
+        // with the files and the reftable backend.
+        let out = match self
+            .run(
+                Some(repo),
+                [
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--symbolic-full-name",
+                    name,
+                ],
+            )
+            .await
+        {
+            Ok(out) => out,
+            // Exit code 1 with `--verify --quiet` means no ref has the name.
+            Err(GitError::Failed { code: Some(1), .. }) => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        let full_name = String::from_utf8_lossy(&out.stdout);
+        let full_name = full_name.trim_end_matches(['\r', '\n']);
+        if full_name.is_empty() {
+            return Err(GitError::AmbiguousRef(name.to_owned()));
+        }
+        if full_name.starts_with("refs/") {
+            // Only a branch or tag has the name.
+            return Ok(None);
+        }
+        if full_name != name {
+            return Err(GitError::UnexpectedOutput(format!(
+                "git rev-parse --symbolic-full-name {name} printed {full_name}"
+            )));
+        }
+
+        let spec = format!("{name}^{{commit}}");
+        match self
+            .run(Some(repo), ["rev-parse", "--quiet", "--verify", &spec])
+            .await
+        {
+            Ok(out) => {
+                let hash = out.stdout_string()?.trim().to_owned();
+                super::log::validate_object_id(&hash)?;
+                Ok(Some(hash))
+            }
+            // The operation ended between the two calls.
+            Err(GitError::Failed { code: Some(1), .. }) => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -139,5 +209,57 @@ mod tests {
                 commit: short.trim().into()
             }
         );
+    }
+
+    #[tokio::test]
+    async fn pseudo_ref_commit_uses_only_the_pseudo_ref() {
+        use crate::git::test_support::Fixture;
+        let f = Fixture::with_commit().await;
+        let cli = f.cli();
+        let head = f.head().await;
+
+        assert_eq!(
+            cli.pseudo_ref_commit(&f.repo, "MERGE_HEAD").await.unwrap(),
+            None
+        );
+
+        // A branch or a tag with the name is not the pseudo ref.
+        f.git(&["tag", "MERGE_HEAD"]).await;
+        f.git(&["update-ref", "refs/heads/REVERT_HEAD", "HEAD"])
+            .await;
+        assert_eq!(
+            cli.pseudo_ref_commit(&f.repo, "MERGE_HEAD").await.unwrap(),
+            None
+        );
+        assert_eq!(
+            cli.pseudo_ref_commit(&f.repo, "REVERT_HEAD").await.unwrap(),
+            None
+        );
+
+        // Git writes pseudo refs as plain files, also with reftable.
+        std::fs::write(
+            f.repo.join(".git").join("CHERRY_PICK_HEAD"),
+            format!("{head}\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            cli.pseudo_ref_commit(&f.repo, "CHERRY_PICK_HEAD")
+                .await
+                .unwrap(),
+            Some(head)
+        );
+    }
+
+    #[tokio::test]
+    async fn pseudo_ref_commit_rejects_other_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = GitCli::default();
+        for name in ["", "-q", "refs/heads/x", "HEAD~1", "merge_head"] {
+            let err = cli.pseudo_ref_commit(dir.path(), name).await.unwrap_err();
+            assert!(
+                matches!(err, GitError::InvalidArgument(_)),
+                "{name}: {err:?}"
+            );
+        }
     }
 }

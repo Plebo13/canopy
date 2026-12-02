@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{ConflictKind, GitCli, GitError, Head, RepoPath, Sequence};
+use super::{ConflictKind, GitCli, GitError, RepoPath, Sequence};
 
 /// Larger versions are not loaded; the editor offers only "choose a side".
 pub const MAX_CONFLICT_BYTES: usize = 5 * 1024 * 1024;
@@ -54,7 +54,8 @@ pub struct ConflictSides {
 #[serde(rename_all = "camelCase")]
 pub struct ConflictSide {
     /// Branch names, or the short hash if no branch points at the side.
-    pub label: String,
+    /// A ref name can contain `,`, so the names are not joined.
+    pub label: Vec<String>,
     /// What this side did to the file.
     pub change: SideChange,
     /// The last commit on this side that changed the file. `None` if there
@@ -170,7 +171,7 @@ impl GitCli {
 
         let mut sequence = None;
         for (operation, name) in SEQUENCE_HEADS {
-            if let Some(commit) = self.commit_of(repo, name).await? {
+            if let Some(commit) = self.pseudo_ref_commit(repo, name).await? {
                 sequence = Some((operation, commit));
                 break;
             }
@@ -182,14 +183,10 @@ impl GitCli {
             )));
         };
 
-        let ours_label = match self.head(repo).await? {
-            Head::Branch { name } => name,
-            Head::Detached { commit } => commit,
-        };
         Ok(ConflictSides {
             operation,
             ours: ConflictSide {
-                label: ours_label,
+                label: vec![self.head_label(repo).await?],
                 change: ours_change,
                 last_commit: self.last_commit(repo, "HEAD", &os_path).await?,
             },
@@ -249,29 +246,30 @@ impl GitCli {
         Ok(blobs)
     }
 
-    /// The full hash of the commit that the pseudo ref `name` points to, or
-    /// `None` if the ref does not exist.
-    async fn commit_of(&self, repo: &Path, name: &str) -> Result<Option<String>, GitError> {
-        let spec = format!("{name}^{{commit}}");
-        match self
-            .run(Some(repo), ["rev-parse", "--quiet", "--verify", &spec])
+    /// The current branch, or the short hash if `HEAD` is detached. Unlike
+    /// [`GitCli::head`], a branch name that is not UTF-8 does not fail; it
+    /// is only a label.
+    async fn head_label(&self, repo: &Path) -> Result<String, GitError> {
+        let out = match self
+            .run(Some(repo), ["symbolic-ref", "--quiet", "--short", "HEAD"])
             .await
         {
-            Ok(out) => {
-                let hash = out.stdout_string()?.trim().to_owned();
-                super::log::validate_object_id(&hash)?;
-                Ok(Some(hash))
+            Ok(out) => out,
+            // Exit code 1 with `--quiet` means HEAD is not a symbolic ref.
+            Err(GitError::Failed { code: Some(1), .. }) => {
+                self.run(Some(repo), ["rev-parse", "--short", "HEAD"])
+                    .await?
             }
-            // Exit code 1 with `--verify --quiet` means the ref does not exist.
-            Err(GitError::Failed { code: Some(1), .. }) => Ok(None),
-            Err(err) => Err(err),
-        }
+            Err(err) => return Err(err),
+        };
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .trim_end_matches(['\r', '\n'])
+            .to_owned())
     }
 
-    /// The local branches that point at `commit`, separated by commas. If
-    /// there are none, the remote branches; if there are none, the short
-    /// hash.
-    async fn branches_at(&self, repo: &Path, commit: &str) -> Result<String, GitError> {
+    /// The local branches that point at `commit`. If there are none, the
+    /// remote branches; if there are none, the short hash.
+    async fn branches_at(&self, repo: &Path, commit: &str) -> Result<Vec<String>, GitError> {
         super::log::validate_object_id(commit)?;
         let points_at = format!("--points-at={commit}");
         let out = self
@@ -296,19 +294,19 @@ impl GitCli {
                 continue;
             }
             if let Some(name) = refname.strip_prefix("refs/heads/") {
-                local.push(name);
+                local.push(name.to_owned());
             } else if let Some(name) = refname.strip_prefix("refs/remotes/") {
-                remote.push(name);
+                remote.push(name.to_owned());
             }
         }
         let names = if local.is_empty() { remote } else { local };
         if !names.is_empty() {
-            return Ok(names.join(", "));
+            return Ok(names);
         }
         let out = self
             .run(Some(repo), ["rev-parse", "--short", commit])
             .await?;
-        Ok(out.stdout_string()?.trim().to_owned())
+        Ok(vec![out.stdout_string()?.trim().to_owned()])
     }
 
     /// The last commit reachable from `rev` that changed `path`.
@@ -456,14 +454,14 @@ mod tests {
         let s = sides(&f, "c.txt").await;
 
         assert_eq!(s.operation, Sequence::Merge);
-        assert_eq!(s.ours.label, "main");
+        assert_eq!(s.ours.label, ["main"]);
         assert_eq!(s.ours.change, SideChange::Modified);
         let ours = s.ours.last_commit.unwrap();
         assert_eq!(ours.hash, f.head().await);
         assert_eq!(ours.subject, "ours");
         assert_eq!(ours.author, crate::git::test_support::FIXTURE_NAME);
         assert!(ours.time > 0);
-        assert_eq!(s.theirs.label, "other");
+        assert_eq!(s.theirs.label, ["other"]);
         assert_eq!(s.theirs.change, SideChange::Modified);
         let theirs = s.theirs.last_commit.unwrap();
         assert_eq!(theirs.hash, theirs_hash);
@@ -485,7 +483,7 @@ mod tests {
         f.commit(&[("c.txt", "ours\n")], "ours").await;
         f.git_fails(&["merge", "--no-edit", "origin/other"]).await;
 
-        assert_eq!(sides(&f, "c.txt").await.theirs.label, "origin/other");
+        assert_eq!(sides(&f, "c.txt").await.theirs.label, ["origin/other"]);
     }
 
     #[tokio::test]
@@ -504,9 +502,9 @@ mod tests {
         let s = sides(&f, "c.txt").await;
 
         assert_eq!(s.operation, Sequence::CherryPick);
-        assert_eq!(s.ours.label, short(&f, "HEAD").await);
+        assert_eq!(s.ours.label, [short(&f, "HEAD").await]);
         assert_eq!(s.ours.last_commit.unwrap().subject, "ours");
-        assert_eq!(s.theirs.label, short(&f, &picked).await);
+        assert_eq!(s.theirs.label, [short(&f, &picked).await]);
         let theirs = s.theirs.last_commit.unwrap();
         assert_eq!(theirs.hash, picked);
         assert_eq!(theirs.subject, "pick me");
@@ -523,10 +521,10 @@ mod tests {
         let s = sides(&f, "c.txt").await;
 
         assert_eq!(s.operation, Sequence::Revert);
-        assert_eq!(s.ours.label, "main");
+        assert_eq!(s.ours.label, ["main"]);
         assert_eq!(s.ours.change, SideChange::Modified);
         assert_eq!(s.ours.last_commit.unwrap().subject, "three");
-        assert_eq!(s.theirs.label, short(&f, &reverted).await);
+        assert_eq!(s.theirs.label, [short(&f, &reverted).await]);
         assert_eq!(s.theirs.change, SideChange::Modified);
         assert_eq!(s.theirs.last_commit.unwrap().hash, reverted);
     }
@@ -568,27 +566,41 @@ mod tests {
 
         let s = sides(&f, "-x.txt").await;
 
-        assert_eq!(s.ours.label, "-ours");
+        assert_eq!(s.ours.label, ["-ours"]);
         assert_eq!(s.ours.last_commit.unwrap().subject, "ours");
-        assert_eq!(s.theirs.label, "#theirs, -theirs");
+        assert_eq!(s.theirs.label, ["#theirs", "-theirs"]);
         assert_eq!(s.theirs.last_commit.unwrap().subject, "# theirs");
     }
 
-    #[tokio::test]
-    async fn a_path_is_not_a_pattern() {
+    /// Makes a conflict in `name`, then a later commit on `HEAD` that only
+    /// changes `sibling`, a file that `name` matches as a pattern. The last
+    /// commit of ours must be the one that changed `name`.
+    async fn assert_path_is_not_a_pattern(name: &str, sibling: &str) {
         let f = Fixture::with_commit().await;
-        f.commit(&[("a*.txt", "base\n")], "base").await;
+        f.commit(&[(name, "base\n")], "base").await;
         f.git(&["switch", "--quiet", "-c", "other"]).await;
-        f.commit(&[("a*.txt", "theirs\n")], "theirs").await;
+        f.commit(&[(name, "theirs\n")], "theirs").await;
         f.git(&["switch", "--quiet", "main"]).await;
-        f.commit(&[("a*.txt", "ours\n")], "ours").await;
-        // A later commit on `HEAD` that `a*.txt` matches as a pattern.
-        f.commit(&[("ab.txt", "b\n")], "not this one").await;
+        f.commit(&[(name, "ours\n")], "ours").await;
+        f.commit(&[(sibling, "b\n")], "not this one").await;
         f.git_fails(&["merge", "--no-edit", "other"]).await;
 
-        let s = sides(&f, "a*.txt").await;
+        let s = sides(&f, name).await;
 
-        assert_eq!(s.ours.last_commit.unwrap().subject, "ours");
+        assert_eq!(s.ours.last_commit.unwrap().subject, "ours", "{name}");
+        assert_eq!(s.theirs.last_commit.unwrap().subject, "theirs", "{name}");
+    }
+
+    #[tokio::test]
+    async fn a_path_with_brackets_is_not_a_pattern() {
+        assert_path_is_not_a_pattern("a[b].txt", "ab.txt").await;
+    }
+
+    // Windows does not allow `*` in file names.
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn a_path_with_a_star_is_not_a_pattern() {
+        assert_path_is_not_a_pattern("a*.txt", "ab.txt").await;
     }
 
     #[tokio::test]
@@ -606,6 +618,85 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, GitError::Stale(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_tag_named_merge_head_does_not_change_a_cherry_pick() {
+        let f = Fixture::with_commit().await;
+        f.commit(&[("c.txt", "base\n")], "base").await;
+        let tagged = f.head().await;
+        f.git(&["switch", "--quiet", "-c", "other"]).await;
+        let picked = f.commit(&[("c.txt", "picked\n")], "pick me").await;
+        f.git(&["switch", "--quiet", "main"]).await;
+        f.commit(&[("c.txt", "ours\n")], "ours").await;
+        // A fetch can bring a tag with this name.
+        f.git(&["tag", "MERGE_HEAD", &tagged]).await;
+        f.git_fails(&["cherry-pick", &picked]).await;
+
+        let s = sides(&f, "c.txt").await;
+
+        assert_eq!(s.operation, Sequence::CherryPick);
+        assert_eq!(s.theirs.label, ["other"]);
+        assert_eq!(s.theirs.last_commit.unwrap().hash, picked);
+    }
+
+    #[tokio::test]
+    async fn a_tag_named_cherry_pick_head_does_not_make_a_stash_a_cherry_pick() {
+        let f = Fixture::with_commit().await;
+        f.commit(&[("c.txt", "base\n")], "base").await;
+        f.git(&["tag", "CHERRY_PICK_HEAD"]).await;
+        f.write("c.txt", "stashed\n");
+        f.git(&["stash", "push", "--quiet"]).await;
+        f.commit(&[("c.txt", "ours\n")], "ours").await;
+        f.git_fails(&["stash", "apply", "--quiet"]).await;
+
+        let err = f
+            .cli()
+            .conflict_sides(&f.repo, &path("c.txt"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GitError::Stale(_)), "{err:?}");
+        assert!(err.to_string().contains("not from a merge"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_tag_with_the_name_of_the_pseudo_ref_is_an_error() {
+        let f = Fixture::with_commit().await;
+        f.merge_conflict("c.txt").await;
+        // Now `MERGE_HEAD` names both the pseudo ref and the tag.
+        f.git(&["tag", "MERGE_HEAD", "HEAD"]).await;
+
+        let err = f
+            .cli()
+            .conflict_sides(&f.repo, &path("c.txt"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, GitError::AmbiguousRef(ref name) if name == "MERGE_HEAD"),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("Rename"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_branch_name_that_is_not_utf8_is_a_lossy_label() {
+        let f = Fixture::with_commit().await;
+        f.merge_conflict("c.txt").await;
+        // Point `HEAD` at a branch named `\xff` at the same commit. The ref
+        // goes into `packed-refs`, because macOS does not allow such a file
+        // name.
+        let head = f.head().await;
+        let git_dir = f.repo.join(".git");
+        let mut packed = std::fs::read(git_dir.join("packed-refs")).unwrap_or_default();
+        packed.extend_from_slice(head.as_bytes());
+        packed.extend_from_slice(b" refs/heads/\xff\n");
+        std::fs::write(git_dir.join("packed-refs"), packed).unwrap();
+        std::fs::write(git_dir.join("HEAD"), b"ref: refs/heads/\xff\n").unwrap();
+
+        let s = sides(&f, "c.txt").await;
+
+        assert_eq!(s.ours.label, ["\u{fffd}"]);
+        assert_eq!(s.ours.last_commit.unwrap().subject, "ours");
     }
 
     #[tokio::test]

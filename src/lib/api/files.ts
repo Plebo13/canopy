@@ -67,8 +67,11 @@ export interface SideCommit {
 
 /** One side of a conflicted file (see `ConflictSide` in Rust). */
 export interface ConflictSide {
-  /** Branch names, or the short hash if no branch points at the side. */
-  label: string
+  /**
+   * Branch names, or the short hash if no branch points at the side. A ref
+   * name can contain `,`, so the names are not joined.
+   */
+  label: string[]
   change: 'modified' | 'added' | 'deleted'
   lastCommit: SideCommit | null
 }

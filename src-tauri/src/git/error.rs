@@ -40,6 +40,13 @@ pub enum GitError {
     #[error("{0}")]
     Stale(String),
 
+    /// A branch or tag has the name of a pseudo ref such as `MERGE_HEAD`, and
+    /// Git cannot tell them apart. Canopy does not guess.
+    #[error(
+        "A branch or tag named {0} hides the state of the operation. Rename the branch or tag."
+    )]
+    AmbiguousRef(String),
+
     /// `git branch -d` would refuse: the branch has commits that are not in
     /// its upstream (or in `HEAD` if it has no upstream). Deleting it anyway
     /// needs a second confirmation.

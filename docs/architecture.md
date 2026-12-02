@@ -537,10 +537,16 @@ server on `127.0.0.1`. No test reaches the internet.
   CRLF, and saving converts back.
 - `conflict_sides` reads the two sides of a conflicted file for the
   conflict overview. The operation comes from `MERGE_HEAD`,
-  `CHERRY_PICK_HEAD` or `REVERT_HEAD`. Ours is the current branch (the short
-  hash if `HEAD` is detached). Theirs is the local branches that point at
-  the pseudo ref (`git for-each-ref --points-at`), else the remote branches,
-  else the short hash. The change of each side comes from the index stages
+  `CHERRY_PICK_HEAD` or `REVERT_HEAD`. Canopy reads only the pseudo ref
+  itself (`GitCli::pseudo_ref_commit`): `git rev-parse --symbolic-full-name`
+  must print the name itself. A branch or tag with the same name (for example
+  a fetched tag `MERGE_HEAD`) is not used. If Git finds the name ambiguous,
+  Canopy shows an error and does not guess. The `label` of each side is a
+  list of names (`Vec<String>`), because a ref name can contain `,`. Ours is
+  the current branch (the short hash if `HEAD` is detached; a name that is
+  not UTF-8 is shown with replacement characters). Theirs is the local
+  branches that point at the pseudo ref (`git for-each-ref --points-at`),
+  else the remote branches, else the short hash. The change of each side comes from the index stages
   of the file, as in the `XY` code of `git status`. The last commit of each
   side is `git log -1 <side> -- <path>`. A conflict without one of the three
   pseudo refs (for example from `git stash apply`) gives an error.
