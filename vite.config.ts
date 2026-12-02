@@ -8,7 +8,8 @@ const host = process.env.TAURI_DEV_HOST
 export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
   // Tests mount Svelte components in jsdom: use the browser build of Svelte.
-  resolve: { conditions: mode === 'test' ? ['browser'] : [] },
+  // An explicit `conditions` list replaces Vite's defaults, so set it for tests only.
+  ...(mode === 'test' ? { resolve: { conditions: ['browser'] } } : {}),
   // Keep Rust errors visible in the terminal.
   clearScreen: false,
   server: {
