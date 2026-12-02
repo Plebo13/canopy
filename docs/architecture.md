@@ -529,6 +529,27 @@ server on `127.0.0.1`. No test reaches the internet.
   reads at most 100,000 lines and stops Git after that. Each commit is sent
   once; lines refer to it by index. `blame.ignoreRevsFile` applies.
 
+### File tree at a commit
+
+- `tree_list` reads one folder level of a commit:
+  `git ls-tree -z --long --full-tree <commit> -- <dir>/` (no path for the
+  top folder). The UI loads a folder only when the user opens it, so a
+  large repository is not read at once. Entries come in Git's tree order.
+- Each entry is a file, a folder, a link (mode `120000`) or a submodule
+  (a gitlink, mode `160000`). Files and links have a size; folders and
+  submodules do not.
+- `file_at` runs `git cat-file blob <commit>:<path>`. Canopy reads at most
+  one byte more than 5 MB, then stops Git. For a larger file, `truncated` is set,
+  there is no text, and `git cat-file -s` gives the size. A file with a NUL
+  byte in its first 8000 bytes, or one that is not UTF-8, is binary and has
+  no text. Line endings stay as they are in the commit.
+- `commit` must be a hexadecimal object ID. A hash has no colon, so Git
+  splits `<commit>:<path>` at the first colon, and no argument can start
+  with `-`. Paths come after `--` and are literal (`GIT_LITERAL_PATHSPECS`).
+- The parser reads the `-z` output, so names with newlines, tabs, `#` or a
+  leading `-` are safe. A path that is not UTF-8 also comes with its exact
+  bytes (`pathBytes`). The UI sends these bytes back.
+
 ### Conflict editor
 
 - `conflict_file` reads the three versions from the index stages

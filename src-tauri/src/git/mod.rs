@@ -27,6 +27,7 @@ mod scan;
 mod stash;
 mod status;
 mod tree;
+mod tree_at;
 mod version;
 mod worktree;
 
@@ -52,6 +53,7 @@ pub use status::{
     BranchStatus, ConflictKind, EntryKind, EntryState, MAX_STATUS_ENTRIES, Status, StatusEntry,
     StatusParser,
 };
+pub use tree_at::{FileBlob, MAX_FILE_AT_BYTES, TreeEntry, TreeEntryKind};
 pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
 pub use worktree::{DiffSide, HeadInfo, ResetPreview, Sequence, untracked_file_diff};
 
