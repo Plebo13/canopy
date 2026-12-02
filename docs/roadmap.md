@@ -321,10 +321,14 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       dependency), tokens for toolbars, rows, selection, status badges and
       8 lane colours, and a `Splitter` for panes that can be resized with
       the pointer and the arrow keys. The sizes are saved.
-- [ ] Toolbar with icons and labels (Fetch, Pull, Push, Stash, Branch, More,
-      Open in). The repo name and the current branch show in the center.
+- [x] Toolbar with icons and labels (Fetch, Pull, Push, Stash, Branch, More).
+      Pull shows the commits behind and Push the commits ahead as a badge.
+      The repo name and the current branch show in the center. The branch
+      opens a menu to check out another local branch. The toolbar has a slot
+      for the "Open in" menu (see the "Open in" item below).
       "Local Changes" and "All Commits" in the sidebar replace the
-      History/Changes switch. The sidebar and the details pane can be resized.
+      History/Changes switch. The sidebar, the commit list and the details
+      pane can be resized.
 - [ ] Sidebar: branches in folders by `/`, icons per row kind, ahead and
       behind counts as `1↓ 2↑`.
 - [ ] One file tree for the Changes view and the commit details: folders,
