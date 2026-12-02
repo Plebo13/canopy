@@ -68,7 +68,7 @@
 
   // Create the panes once. The model does not change while the editor is open.
   $effect(() => {
-    if (!model || !resolution.merge || !leftHost || !rightHost || !resultHost) return
+    if (!model || !leftHost || !rightHost || !resultHost) return
     const { left, right, base } = model
     const merge = untrack(() => resolution.merge)
     if (!merge) return
@@ -192,16 +192,21 @@
     })
   })
 
-  // A choice of the user changes the text of the result.
+  // A choice of the user changes the text of the result. If several choices
+  // came before this ran, the pane takes the whole text instead of one change.
   let lastPush = 0
   $effect(() => {
     const current = panes
     const push = resolution.push
     const merge = resolution.merge
     if (!current || !push || !merge || push.id === lastPush) return
+    const missed = push.id !== lastPush + 1
     lastPush = push.id
     untrack(() => {
-      current.result.apply(push.change, merge.blocks)
+      const change = missed
+        ? { from: 0, to: current.result.text().length, insert: merge.doc }
+        : push.change
+      current.result.apply(change, merge.blocks)
       current.result.setActive(resolution.active)
       // The result has a new height: line up the other panes again.
       syncFrom(current.result)

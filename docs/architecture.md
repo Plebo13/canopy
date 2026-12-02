@@ -552,12 +552,41 @@ server on `127.0.0.1`. No test reaches the internet.
   (`src/lib/conflicts.ts`), so `merge.conflictStyle` (`merge`, `diff3`,
   `zdiff3`), merge drivers and `rerere` results stay as Git wrote them.
   Markers that do not form a complete block stay text.
+- The merge editor is a modal that fills the window. It has three panes:
+  ours on the left, theirs on the right and the result below. An optional
+  fourth pane shows the base part of diff3 and zdiff3 markers. The panes
+  are CodeMirror 6 views (core packages only: `@codemirror/state`, `view`
+  and `commands`). `src/lib/mergeView.ts` is the only file that uses them.
+- The model is in `src/lib/mergeEditor.ts`. It has no UI and no CodeMirror.
+  It builds the three panes from the markers and maps each conflict to
+  line ranges in every pane. The result is one text. Each conflict in it
+  has a block (offsets and the sides taken, in the order of the clicks). An
+  open conflict stays in the result with its markers, and the user cannot
+  edit it. A change by the user moves the blocks (`applyChanges`), so edits
+  outside the blocks stay when a choice changes. A new choice replaces only
+  the text of its own block.
+- Every pane text ends each line with a newline, also the last one. A flag
+  keeps the missing final newline of the file. The text still has LF line
+  ends only; `crlf` is used when the file is saved.
+- Scroll is synced on the conflict blocks: the start and the end of each
+  conflict are fixed points, and the lines between them move in proportion
+  (`alignLine`).
+- The keys of the merge editor are in `src/lib/shortcuts.ts` with the scope
+  `merge`. The app does not run them; the dialog reads them itself, so they
+  can share a key with an app shortcut (Cmd/Ctrl+Enter).
+- `Resolution` (`src/lib/stores/resolution.svelte.ts`) holds the state:
+  the model, the result, the selected conflict, and the save and cancel
+  steps. Resolve is possible when no conflict is open. "Stage with markers"
+  asks first. Cancel asks first when the user changed something.
+- `MergeEditor` has a `language` property for a CodeMirror language
+  extension. Syntax highlighting (issue SH-1) uses it later.
 - Saving writes the file through the command layer (operation `resolve`);
   "mark resolved" also runs `git add`. Staging a file with markers asks
   first.
 - A whole side: `git checkout --ours|--theirs` and `git add`. If that side
   deleted the file, `git rm`. Binary, non-UTF-8 and files over 5 MB offer
-  only this.
+  only this. `ConflictCard` shows it in the Changes view, with a button
+  that opens the merge editor for the other files.
 - Continue runs `git merge|cherry-pick|revert --continue` with
   `GIT_EDITOR=true`, so Git uses its prepared message without an editor.
   To change the message, commit from the commit editor. Nothing in the
