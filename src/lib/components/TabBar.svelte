@@ -1,6 +1,7 @@
 <script lang="ts">
   import { repos } from '../stores/repos.svelte'
   import { panelId } from '../tabs'
+  import Icon from './Icon.svelte'
 
   let bar: HTMLDivElement | undefined = $state()
 
@@ -51,6 +52,7 @@
       tabindex={repos.tabs.active === null ? 0 : -1}
       onclick={() => select(null)}
     >
+      <Icon name="folder" />
       Repositories
     </button>
   </div>
@@ -64,7 +66,8 @@
         tabindex={active ? 0 : -1}
         onclick={() => select(tab.path)}
       >
-        {tab.name}
+        <Icon name="git-branch" />
+        <span class="tab-name">{tab.name}</span>
       </button>
       <button
         class="close"
@@ -72,7 +75,7 @@
         aria-label="Close {tab.name}"
         onclick={() => repos.close(tab.path)}
       >
-        ×
+        <Icon name="x" size={14} />
       </button>
     </div>
   {/each}
@@ -81,7 +84,9 @@
 <style>
   .tab-bar {
     display: flex;
-    gap: 1px;
+    align-items: flex-end;
+    gap: 2px;
+    padding: var(--space-1) var(--space-2) 0;
     overflow-x: auto;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-border);
@@ -92,18 +97,24 @@
     align-items: center;
     flex-shrink: 0;
     max-width: 220px;
-    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
     color: var(--color-text-muted);
-  }
-
-  .tab.active {
-    color: var(--color-text);
-    background: var(--color-bg);
-    border-bottom-color: var(--color-accent);
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
   }
 
   .tab:hover {
     color: var(--color-text);
+    background: var(--color-hover);
+  }
+
+  /* The active tab joins the toolbar below it. */
+  .tab.active {
+    color: var(--color-text);
+    background: var(--color-bg);
+    border-color: var(--color-border);
+    box-shadow: inset 0 2px 0 var(--color-accent);
   }
 
   button {
@@ -115,22 +126,30 @@
   }
 
   [role='tab'] {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
     padding: var(--space-2) var(--space-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .tab-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .close {
-    margin-right: var(--space-1);
-    padding: 0 var(--space-1);
+    display: flex;
+    margin-right: var(--space-2);
+    padding: 2px;
     border-radius: 4px;
-    line-height: 1.4;
     visibility: hidden;
   }
 
   .tab:hover .close,
-  .tab.active .close {
+  .tab.active .close,
+  .close:focus-visible {
     visibility: visible;
   }
 

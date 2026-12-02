@@ -16,6 +16,13 @@ Canopy can do these things now:
 - Add all repositories in a folder with **Scan Folder…**.
 - Show the current branch of each repository.
 - Open repositories in tabs. Canopy opens the same tabs again at the next start.
+- Use the toolbar for Fetch, Pull, Push, Stash and a new branch. Pull and
+  Push show how many commits the current branch is behind or ahead. The
+  repository name and the current branch are in the center. Choose the branch
+  to check out another local branch.
+- Use the sidebar entries **Local Changes** and **All Commits** to switch
+  between the changes and the history. Drag the borders of the sidebar, the
+  commit list and the commit details to resize them. Canopy saves the sizes.
 - Show the commit history of the current branch, with branches and tags.
 - Show the message, author, parents and changed files of a commit.
 - Show the diff of a changed file, inline or side by side.

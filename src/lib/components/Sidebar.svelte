@@ -2,21 +2,36 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
   import { isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
   import { formatTime } from '../history'
+  import { localChangesLabel, type ViewMode } from '../navigation'
   import { normalizeSlashes } from '../repos'
   import type { Branches } from '../stores/branches.svelte'
   import type { RepoActions } from '../stores/repoActions.svelte'
+  import { shortcutLabel } from '../stores/shortcuts.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
+  import Icon from './Icon.svelte'
 
   let {
     branches,
     actions,
     repo,
+    name,
+    mode,
+    changeCount,
+    onshow,
     onshowcommit,
   }: {
     branches: Branches
     actions: RepoActions
     /** The path of this tab's repository (a worktree path is compared to it). */
     repo: string
+    /** The repository name, shown at the top. */
+    name: string
+    /** The view that the main area shows. */
+    mode: ViewMode
+    /** Files with local changes (unstaged and staged). */
+    changeCount: number
+    /** Called when "Local Changes" or "All Commits" is chosen. */
+    onshow: (mode: ViewMode) => void
     /** Called when a row is selected, with the commit it points to. */
     onshowcommit: (hash: string) => void
   } = $props()
@@ -353,7 +368,35 @@
   }
 </script>
 
-<nav class="sidebar" aria-label="Branches, remotes and tags">
+<nav class="sidebar" aria-label="Repository navigation">
+  <div class="head">
+    <div class="repo-name" title={repo}>{name}</div>
+    <ul class="entries">
+      <li>
+        <button
+          class="entry"
+          aria-current={mode === 'changes' ? 'page' : undefined}
+          title="Local Changes ({shortcutLabel('changes')})"
+          onclick={() => onshow('changes')}
+        >
+          <Icon name="file-pen" />
+          <span class="entry-label">{localChangesLabel(changeCount)}</span>
+        </button>
+      </li>
+      <li>
+        <button
+          class="entry"
+          aria-current={mode === 'history' ? 'page' : undefined}
+          title="All Commits ({shortcutLabel('history')})"
+          onclick={() => onshow('history')}
+        >
+          <Icon name="git-commit-horizontal" />
+          <span class="entry-label">All Commits</span>
+        </button>
+      </li>
+    </ul>
+  </div>
+
   <div class="top">
     <input
       bind:this={filterInput}
@@ -502,6 +545,57 @@
     background: var(--color-surface);
     border-right: 1px solid var(--color-border);
     font-size: var(--font-size-md);
+  }
+
+  .head {
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .repo-name {
+    margin-bottom: var(--space-1);
+    padding: 0 var(--space-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .entries {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sidebar .entry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--row-height);
+    padding: 2px var(--space-2);
+    font-size: var(--font-size-md);
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+  }
+
+  .sidebar .entry:hover {
+    background: var(--color-hover);
+  }
+
+  .sidebar .entry[aria-current='page'] {
+    font-weight: 600;
+    background: var(--color-selection);
+  }
+
+  .entry-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .top {
