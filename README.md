@@ -37,8 +37,13 @@ Canopy can do these things now:
 - Create, open and remove worktrees.
 - Show the history of one file, also across renames.
 - Show the blame of a file: the commit, author and date of each line.
-- Resolve merge, cherry-pick and revert conflicts in a 3-way editor. Then
-  continue or abort.
+- Resolve merge, cherry-pick and revert conflicts in a merge editor. It shows
+  ours on the left, theirs on the right and the editable result below.
+  Take one side or both for each conflict. Then continue or abort.
+- Show code in colour in diffs, in blame and in the merge editor. This works
+  for JavaScript, TypeScript, Rust, Python, JSON, CSS, HTML, Markdown, YAML,
+  C, C++, Java and Go. Other files show as plain text. Turn it off with
+  "Syntax highlighting" in the status bar.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Run the primary actions with the keyboard. Press `?` or Cmd+/ (Ctrl+/ on

@@ -4,6 +4,7 @@ import {
   formatBinding,
   isTextEntry,
   matchesBinding,
+  scopedShortcutFor,
   shortcutFor,
   SHORTCUTS,
   GROUPS,
@@ -52,10 +53,11 @@ describe('the registry', () => {
   })
 
   it.each([true, false])('has no key combination twice (macOS: %s)', (isMac) => {
+    // A shortcut of a dialog may share a key with the app, but not with its own dialog.
     const seen = new Map<string, string>()
     for (const s of SHORTCUTS) {
       for (const binding of s.keys) {
-        const sig = signature(binding, isMac)
+        const sig = `${s.scope ?? 'app'}|${signature(binding, isMac)}`
         expect(seen.get(sig), `${s.id} uses ${bindingText(binding, isMac)} twice`).toBeUndefined()
         seen.set(sig, s.id)
       }
@@ -65,7 +67,14 @@ describe('the registry', () => {
   it.each([true, false])('runs the right shortcut for each of its keys (macOS: %s)', (isMac) => {
     for (const s of SHORTCUTS) {
       for (const binding of s.keys) {
-        const found = shortcutFor(press(binding, isMac), { ...page, isMac })
+        const event = press(binding, isMac)
+        if (s.scope) {
+          // The app does not run it; its dialog does.
+          expect(scopedShortcutFor(event, s.scope, isMac)?.id, s.id).toBe(s.id)
+          expect(shortcutFor(event, { ...page, isMac })?.id ?? null, s.id).not.toBe(s.id)
+          continue
+        }
+        const found = shortcutFor(event, { ...page, isMac })
         // The macOS app menu owns Cmd+W; the page never sees it.
         expect(found?.id ?? null, s.id).toBe(s.menuOnMac && isMac ? null : s.id)
       }

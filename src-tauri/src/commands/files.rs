@@ -5,7 +5,7 @@ use std::path::Path;
 use tauri::State;
 
 use super::{CommandError, CommandResult};
-use crate::git::ops::Side;
+use crate::git::ops::{ApplyOutcome, Side};
 use crate::git::{Blame, ConflictFile, ConflictSides, FileLogPage, RepoPath, Sequence};
 use crate::state::AppState;
 
@@ -134,5 +134,21 @@ pub async fn continue_sequence(
     Ok(state
         .ops
         .continue_sequence(Path::new(&repo), sequence, &op.cancel)
+        .await?)
+}
+
+/// Opens the user's merge tool on one conflicted file and waits until it
+/// closes. Fails with code `mergeToolNotConfigured` without `merge.tool`.
+#[tauri::command]
+pub async fn open_merge_tool(
+    state: State<'_, AppState>,
+    repo: String,
+    path: RepoPath,
+    op_id: Option<u64>,
+) -> CommandResult<ApplyOutcome> {
+    let op = state.begin_operation(op_id);
+    Ok(state
+        .ops
+        .mergetool(Path::new(&repo), &path, &op.cancel)
         .await?)
 }

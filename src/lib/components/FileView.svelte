@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
+  import { highlightLines } from '../highlight'
   import { formatTime, shortHash, visibleRange } from '../history'
   import { BlameView, blameRuns } from '../stores/blame.svelte'
   import { FileHistory } from '../stores/fileHistory.svelte'
+  import { FileLanguage } from '../stores/language.svelte'
   import CommitList from './CommitList.svelte'
   import DiffView from './DiffView.svelte'
+  import HighlightedText from './HighlightedText.svelte'
 
   let {
     repo,
@@ -50,6 +53,16 @@
   let scrollTop = $state(0)
   let height = $state(0)
   const lines = $derived(blame.blame?.lines ?? [])
+  const fileLanguage = new FileLanguage()
+  $effect(() => {
+    void fileLanguage.load(path)
+  })
+  /** The tokens of every line. The whole file is parsed once, so multi-line comments work. */
+  const tokens = $derived(
+    fileLanguage.language && lines.length > 0
+      ? highlightLines(lines.map((l) => l.text).join('\n'), fileLanguage.language)
+      : null,
+  )
   const range = $derived(visibleRange(scrollTop, height, ROW_HEIGHT, lines.length))
   /** The first line of each run of one commit gets the gutter text. */
   const runStarts = $derived(new Set(blame.blame ? blameRuns(blame.blame).map((r) => r.start) : []))
@@ -157,7 +170,7 @@
               {/if}
             </span>
             <span class="no">{line.line}</span>
-            <span class="text">{line.text}</span>
+            <span class="text"><HighlightedText text={line.text} tokens={tokens?.[index]} /></span>
           </div>
         {/each}
       </div>

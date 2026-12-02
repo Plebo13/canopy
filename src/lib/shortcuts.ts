@@ -21,8 +21,14 @@ export type ShortcutId =
   | 'commit'
   | 'command-log'
   | 'help'
+  | 'merge-previous'
+  | 'merge-next'
+  | 'merge-take-left'
+  | 'merge-take-right'
+  | 'merge-resolve'
 
-export type ShortcutGroup = 'Repositories and tabs' | 'View' | 'Remote' | 'Changes' | 'Help'
+export type ShortcutGroup =
+  'Repositories and tabs' | 'View' | 'Remote' | 'Changes' | 'Merge editor' | 'Help'
 
 /** The order of the groups in the help overlay. */
 export const GROUPS: readonly ShortcutGroup[] = [
@@ -30,6 +36,7 @@ export const GROUPS: readonly ShortcutGroup[] = [
   'View',
   'Remote',
   'Changes',
+  'Merge editor',
   'Help',
 ]
 
@@ -59,6 +66,12 @@ export interface Shortcut {
   inTextField?: boolean
   /** On macOS the app menu owns this combination, so the page never sees it. */
   menuOnMac?: boolean
+  /**
+   * The shortcut belongs to one dialog, which reads the keys itself with
+   * `scopedShortcutFor`. The app never runs it, so it can share a key with an
+   * app shortcut.
+   */
+  scope?: 'merge'
 }
 
 export const SHORTCUTS: readonly Shortcut[] = [
@@ -170,6 +183,46 @@ export const SHORTCUTS: readonly Shortcut[] = [
     inTextField: true,
   },
   {
+    id: 'merge-previous',
+    label: 'Go to the previous conflict',
+    group: 'Merge editor',
+    keys: [{ key: 'ArrowUp', alt: true }],
+    inTextField: true,
+    scope: 'merge',
+  },
+  {
+    id: 'merge-next',
+    label: 'Go to the next conflict',
+    group: 'Merge editor',
+    keys: [{ key: 'ArrowDown', alt: true }],
+    inTextField: true,
+    scope: 'merge',
+  },
+  {
+    id: 'merge-take-left',
+    label: 'Take the left side (ours) of the conflict',
+    group: 'Merge editor',
+    keys: [{ key: 'ArrowLeft', alt: true }],
+    inTextField: true,
+    scope: 'merge',
+  },
+  {
+    id: 'merge-take-right',
+    label: 'Take the right side (theirs) of the conflict',
+    group: 'Merge editor',
+    keys: [{ key: 'ArrowRight', alt: true }],
+    inTextField: true,
+    scope: 'merge',
+  },
+  {
+    id: 'merge-resolve',
+    label: 'Resolve: save the file and mark it as resolved',
+    group: 'Merge editor',
+    keys: [{ key: 'Enter', mod: true }],
+    inTextField: true,
+    scope: 'merge',
+  },
+  {
     id: 'help',
     label: 'Show the keyboard shortcuts',
     group: 'Help',
@@ -226,8 +279,8 @@ export interface KeyContext {
  */
 export function shortcutFor(event: KeyInput, context: KeyContext): Shortcut | null {
   if (event.repeat || event.isComposing) return null
-  const shortcut = SHORTCUTS.find((s) =>
-    s.keys.some((b) => matchesBinding(event, b, context.isMac)),
+  const shortcut = SHORTCUTS.find(
+    (s) => !s.scope && s.keys.some((b) => matchesBinding(event, b, context.isMac)),
   )
   if (!shortcut) return null
   const typesCharacter = !event.metaKey && !event.ctrlKey && !event.altKey
@@ -236,6 +289,23 @@ export function shortcutFor(event: KeyInput, context: KeyContext): Shortcut | nu
   if (context.modal && !(context.helpOnly && shortcut.id === 'help')) return null
   if (context.textField && (typesCharacter || !shortcut.inTextField)) return null
   return shortcut
+}
+
+/**
+ * The shortcut of a dialog that a key event runs, or `null`. The dialog calls
+ * this for its own keys. They work in its text fields, too.
+ */
+export function scopedShortcutFor(
+  event: KeyInput,
+  scope: NonNullable<Shortcut['scope']>,
+  isMac: boolean,
+): Shortcut | null {
+  if (event.isComposing) return null
+  return (
+    SHORTCUTS.find(
+      (s) => s.scope === scope && s.keys.some((b) => matchesBinding(event, b, isMac)),
+    ) ?? null
+  )
 }
 
 const NON_TEXT_INPUTS: Record<string, true> = {

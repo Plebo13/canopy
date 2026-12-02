@@ -58,6 +58,11 @@ pub enum GitError {
     #[error("the worktree {} has {files} changed or untracked files", path.display())]
     WorktreeDirty { path: PathBuf, files: u64 },
 
+    /// `git mergetool` was asked for, but `merge.tool` is not set. Without
+    /// it, Git would guess a tool, so Canopy stops before that.
+    #[error("no merge tool is set up: set merge.tool in your Git config")]
+    MergeToolNotConfigured,
+
     /// The operation was cancelled by the user.
     #[error("the operation was cancelled")]
     Cancelled,

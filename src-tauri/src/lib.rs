@@ -132,6 +132,7 @@ pub fn run() {
             commands::files::save_resolution,
             commands::files::resolve_side,
             commands::files::continue_sequence,
+            commands::files::open_merge_tool,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Canopy application");
