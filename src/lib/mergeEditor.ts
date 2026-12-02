@@ -128,10 +128,6 @@ export const isOpen = (block: Block) => block.picks.length === 0
 
 export const openCount = (state: MergeState) => state.blocks.filter(isOpen).length
 
-/** The sides that conflict `index` can take. */
-export const pickOptions = (conflict: ConflictBlock): Pick[] =>
-  conflict.base === null ? ['ours', 'theirs'] : ['ours', 'theirs', 'base']
-
 /** The picks after the user takes `pick`. A side taken again is let go. Base stands alone. */
 export function nextPicks(picks: Pick[], pick: Pick): Pick[] {
   if (pick === 'base') return picks.includes('base') ? [] : ['base']
