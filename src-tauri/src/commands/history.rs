@@ -3,16 +3,24 @@ use std::path::Path;
 use tauri::State;
 
 use super::{CommandError, CommandResult};
-use crate::git::{CommitDetails, FileDiff, LogPage};
+use crate::git::{CommitDetails, FileDiff, LogPage, LogScope};
 use crate::state::AppState;
 
 /// Largest page the frontend may ask for.
 const MAX_PAGE_SIZE: usize = 2000;
 
 /// Starts reading the history of `repo`. Returns a stream ID for `log_next`.
+/// Without `scope`, only the history of `HEAD` is read.
 #[tauri::command]
-pub async fn log_open(state: State<'_, AppState>, repo: String) -> CommandResult<u64> {
-    let log = state.git.log(Path::new(&repo)).await?;
+pub async fn log_open(
+    state: State<'_, AppState>,
+    repo: String,
+    scope: Option<LogScope>,
+) -> CommandResult<u64> {
+    let log = state
+        .git
+        .log(Path::new(&repo), scope.unwrap_or_default())
+        .await?;
     Ok(state.insert_log(log))
 }
 

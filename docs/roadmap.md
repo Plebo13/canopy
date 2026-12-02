@@ -47,7 +47,7 @@ Linux support. Fork does not have these.
 | Commit search                                    | Missing                                   | Phase 7    |
 | Recent commit messages                           | Missing                                   | Phase 7    |
 | Diff: ignore whitespace                          | Missing                                   | Phase 7    |
-| Branch graph lanes, all branches in history      | Missing                                   | Phase 7    |
+| Branch graph lanes, all branches in history      | Missing                                   | Phase 6b   |
 | Simple rebase onto another branch                | Missing                                   | Phase 7    |
 | Interactive rebase                               | Missing                                   | Phase 8    |
 | Submodules                                       | Missing                                   | Phase 8    |
@@ -55,7 +55,7 @@ Linux support. Fork does not have these.
 | Git-flow                                         | Missing                                   | Phase 8    |
 | Image diffs                                      | Missing                                   | Phase 8    |
 | Stashes in the commit list                       | Missing                                   | Later      |
-| Browse the file tree at a commit                 | Missing                                   | Later      |
+| Browse the file tree at a commit                 | Missing                                   | Phase 6b   |
 | Restore lost commits (reflog)                    | Missing                                   | Later      |
 | Diff: highlight changed words                    | Missing                                   | Later      |
 | GitHub notifications                             | Refused (decision 7)                      | Never      |
@@ -312,6 +312,53 @@ Limits (later work):
 
 Acceptance: the release workflow builds all bundles in a dry run on a branch.
 
+### 6b: UI for 0.1.0
+
+The board holds 0.1.0 until this section is done (decision 9). The goal is a
+UI with the function of [Fork](https://git-fork.com), not a copy of it.
+
+- [ ] Design foundation: an icon set (SVG files from Lucide, no runtime
+      dependency), tokens for toolbars, rows, selection, status badges and
+      8 lane colours, and a `Splitter` for panes that can be resized with
+      the pointer and the arrow keys. The sizes are saved.
+- [ ] Toolbar with icons and labels (Fetch, Pull, Push, Stash, Branch, More,
+      Open in). The repo name and the current branch show in the center.
+      "Local Changes" and "All Commits" in the sidebar replace the
+      History/Changes switch. The sidebar and the details pane can be resized.
+- [ ] Sidebar: branches in folders by `/`, icons per row kind, ahead and
+      behind counts as `1↓ 2↑`.
+- [ ] One file tree for the Changes view and the commit details: folders,
+      status badges, tree/list toggle, keyboard navigation, multi-select.
+- [ ] Commit details with the tabs Commit, Changes and File Tree.
+- [ ] Changes view: Unstaged and Staged as trees, the diff on the right, the
+      commit box below the diff.
+- [ ] Branch graph lanes (moved from phase 7): one lane per line of descent,
+      with merge and fork edges. An option shows all branches, not only
+      `HEAD`. The graph is computed page by page; Canopy never loads the full
+      history. The list gets the columns Subject, Author, Hash and Date.
+- [ ] Merge banner: "Merging branch 'X' into 'Y'. Fix N conflicts and then
+      continue." with Abort and Continue. Same for cherry-pick and revert.
+- [ ] Conflict overview: for the selected file, one card per side with the
+      branch, the change kind and the last commit. Take a whole side, open
+      the merge editor, or open the external merge tool.
+- [ ] Interactive merge editor (decision 10): a modal with ours on the left,
+      theirs on the right and the editable result below. Take left, right or
+      both per conflict, previous and next conflict, line numbers, base as an
+      option. It replaces the inline conflict editor of phase 5.
+- [ ] External merge tool (decision 11): `git mergetool --no-prompt -- <path>`
+      through the command layer, with the user's `merge.tool` setup.
+- [ ] Syntax highlighting (decision 13) in diffs, file views and the merge
+      editor, for a fixed set of languages. A setting turns it off.
+- [ ] File tree at a commit (moved from "Later", decision 13): browse the
+      folders of a commit, open a file, then History or Blame.
+- [ ] Open in (decision 13): open the repo or a file in the file manager, a
+      terminal, the user's editor or the default program. No shell. Each
+      program start shows in the command log.
+
+Acceptance: every item has unit or integration tests (see each issue). QA
+does an end-to-end check by hand with a merge conflict in 3 files (diff3
+style, CRLF, delete/modify), in light and dark, with the keyboard only.
+
 ## Phase 7: Fork parity
 
 Starts after phase 6 (decision 5). These features close the gaps to Fork that
@@ -333,18 +380,14 @@ are in scope today.
       repository.
 - [ ] Diff: an option to ignore whitespace changes (`-w`) in all diff views.
       Hunk and line staging is off while the option is on.
-- [ ] Branch graph lanes: the history draws one lane per line of descent,
-      with merge and fork edges. An option shows all branches, not only
-      `HEAD`. The graph is computed page by page, like the history stream;
-      Canopy never loads the full history.
 - [ ] Rebase onto another branch: rebase the current branch onto a branch
       chosen in the sidebar. A warning shows when the commits are on a remote
       branch. Stops use the rebase banner and the conflict editor.
 
 Acceptance: integration tests for each Git action, including tag and remote
 names that start with `-`, a rejected remote-branch delete, and a rebase that
-stops on a conflict and is continued, skipped and aborted. Unit tests for the
-lane layout with merges, octopus merges and branches that end inside a page.
+stops on a conflict and is continued, skipped and aborted. Branch graph lanes
+moved to 6b (decision 12).
 
 ## Phase 8: Fork features added by the board
 
@@ -377,10 +420,9 @@ No test reaches the internet: LFS tests use a local remote.
 ## Later (not in this round)
 
 - [ ] Operation-log undo (uses the journal from phase 1) and a reflog view
-- [ ] Resizable panes and columns
+- [ ] Resizable columns (resizable panes moved to 6b)
 - [ ] Diff: highlight changed words
 - [ ] Stashes in the commit list
-- [ ] Browse the file tree at a commit
 
 ## Known bugs
 
@@ -429,9 +471,25 @@ No test reaches the internet: LFS tests use a local remote.
    release) first, then phase 7 (Fork parity), then phase 8.
 6. **Scope added for 1.0** (board, November 2026): branch graph lanes and
    simple rebase onto a branch (phase 7); interactive rebase UI, submodules,
-   Git LFS, git-flow and image diffs (phase 8). Stashes in the commit list,
-   the file tree at a commit and the reflog stay in "Later".
+   Git LFS, git-flow and image diffs (phase 8). Stashes in the commit list
+   and the reflog stay in "Later". Decisions 12 and 13 moved the branch graph
+   lanes and the file tree at a commit to 6b.
 7. **No GitHub notifications** and no other hosting-provider integrations.
    They need network calls to a provider and break "Private by default".
 8. **The first release is 0.1.0, a pre-release** (board, December 2026).
    1.0 needs phases 7 and 8 (decision 6).
+9. **0.1.0 waits for the new UI** (board, December 2026). The release
+   review starts again when section 6b is done.
+10. **The merge editor uses CodeMirror 6** (board, December 2026), core
+    packages only (`@codemirror/state`, `@codemirror/view`,
+    `@codemirror/commands`). A plain text area cannot mark conflict blocks or
+    keep them read-only.
+11. **External merge tool: yes** (board, December 2026). Canopy runs
+    `git mergetool` with the user's own tool setup. Canopy does not start a
+    merge tool directly.
+12. **Branch graph lanes move to 6b** (board, December 2026), from phase 7.
+13. **Extras for 0.1.0** (board, December 2026): syntax highlighting, "Open
+    in" (file manager, terminal, editor, default program) and the file tree
+    at a commit. Not planned: Quick Launch, a Submodules section (phase 8)
+    and Gravatar avatars. Gravatar needs a network call and breaks "Private
+    by default"; Canopy shows initials.
