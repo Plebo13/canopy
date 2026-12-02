@@ -61,6 +61,7 @@ impl From<GitError> for CommandError {
                 out.code = Some("worktreeDirty");
                 out.files = Some(files);
             }
+            GitError::MergeToolNotConfigured => out.code = Some("mergeToolNotConfigured"),
             GitError::Cancelled => out.code = Some("cancelled"),
             _ => {}
         }

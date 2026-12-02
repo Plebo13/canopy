@@ -557,6 +557,20 @@ server on `127.0.0.1`. No test reaches the internet.
   `GIT_EDITOR=true`, so Git uses its prepared message without an editor.
   To change the message, commit from the commit editor. Nothing in the
   editor depends on the operation, so a rebase can use it later.
+- "Merge in external tool" (`open_merge_tool`) runs
+  `git mergetool --no-prompt -- <path>` through the command layer
+  (operation `mergetool`). It waits until the tool closes, and Cancel kills
+  the process tree, which includes the tool. In the Flatpak, it runs on the
+  host like all Git commands.
+- Git runs the tool from `merge.tool`, `mergetool.<tool>.cmd`,
+  `mergetool.<tool>.trustExitCode` and `mergetool.keepBackup` as the user
+  set them. Canopy does not change these settings. If the tool reports
+  success, Git stages the file. The result is `ApplyOutcome::Conflicts` if
+  the file still has a conflict after that, else `Done`. If the tool fails,
+  the error shows Git's stderr.
+- If `merge.tool` is not set, Git would guess a tool. Canopy reads
+  `merge.tool` first and stops with the error code
+  `mergeToolNotConfigured`, so the UI can point to the Git setup view.
 - When stderr is empty, a failed command shows stdout (for example
   "nothing to commit" from `git revert --continue`).
 

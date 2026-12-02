@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { ChangeKind, Commit } from './history'
+import type { ApplyOutcome } from './operations'
 import type { RepoPath } from './worktree'
 
 /** A commit in the history of one file (see `FileCommit` in Rust). */
@@ -83,3 +84,11 @@ export const resolveSide = (repo: string, path: RepoPath, side: Side) =>
 
 export const continueSequence = (repo: string, sequence: string, opId: number) =>
   invoke<void>('continue_sequence', { repo, sequence, opId })
+
+/**
+ * Opens the user's merge tool (`git mergetool`) on one conflicted file and
+ * waits until it closes. Without `merge.tool`, fails with the code
+ * `mergeToolNotConfigured`.
+ */
+export const openMergeTool = (repo: string, path: RepoPath, opId: number) =>
+  invoke<ApplyOutcome>('open_merge_tool', { repo, path, opId })
