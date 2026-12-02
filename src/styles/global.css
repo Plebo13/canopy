@@ -13,24 +13,63 @@
   --space-3: 12px;
   --space-4: 16px;
 
+  /* Sizes of the toolbar, rows and icons. */
+  --icon-size: 16px;
+  --toolbar-height: 52px;
+  --toolbar-button-width: 56px;
+  --toolbar-button-height: 44px;
+  --row-height: 24px;
+  --row-height-compact: 20px;
+  --row-indent: 16px;
+  --splitter-size: 1px;
+  --splitter-hit-size: 7px;
+
   --color-bg: #ffffff;
   --color-surface: #f5f6f7;
   --color-border: #dcdfe3;
   --color-text: #1f2328;
   --color-text-muted: #59636e;
-  --color-accent: #2f7d4f;
-  --color-danger: #c4302b;
+  --color-accent: #286c43;
+  --color-danger: #b42a25;
   --color-on-accent: #ffffff;
   --color-on-danger: #ffffff;
   --color-focus: #2f6fdb;
   --color-selection: #dbe7fb;
-  --color-ref-branch: #2f7d4f;
+  --color-ref-branch: #286c43;
   --color-ref-remote: #6f42c1;
-  --color-ref-tag: #9a6700;
+  --color-ref-tag: #8a5a00;
   --color-diff-added: #e6f6ea;
   --color-diff-added-gutter: #cdeed5;
   --color-diff-removed: #fdecec;
   --color-diff-removed-gutter: #f8d4d4;
+
+  /* Rows: hover, and selection when the list does not have the focus. */
+  --color-hover: #eceef0;
+  --color-selection-inactive: #e6e8eb;
+
+  /* Status badges: the icon or letter colour, and a tint behind it. */
+  --color-status-added: #146c2e;
+  --color-status-added-bg: #dff3e4;
+  --color-status-modified: #8a5a00;
+  --color-status-modified-bg: #fbefd0;
+  --color-status-deleted: #b42a25;
+  --color-status-deleted-bg: #fbe3e2;
+  --color-status-renamed: #6f42c1;
+  --color-status-renamed-bg: #ece4f8;
+  --color-status-conflicted: #9c4000;
+  --color-status-conflicted-bg: #fbe5d3;
+  --color-status-untracked: #59636e;
+  --color-status-untracked-bg: #e6e8eb;
+
+  /* Lanes of the branch graph. A lane takes the next colour, round robin. */
+  --lane-1: #2563c9;
+  --lane-2: #1a6e38;
+  --lane-3: #7e3fb8;
+  --lane-4: #984a06;
+  --lane-5: #0a6475;
+  --lane-6: #b0286e;
+  --lane-7: #6b6b00;
+  --lane-8: #b42a25;
 }
 
 :root[data-theme='dark'] {
@@ -42,7 +81,7 @@
   --color-text: #e6e8eb;
   --color-text-muted: #9aa1ab;
   --color-accent: #4fbf7c;
-  --color-danger: #f0605a;
+  --color-danger: #f57b75;
   --color-on-accent: #1b1d21;
   --color-on-danger: #1b1d21;
   --color-focus: #6ea2ff;
@@ -54,6 +93,31 @@
   --color-diff-added-gutter: #24402f;
   --color-diff-removed: #3b2225;
   --color-diff-removed-gutter: #4a2a2e;
+
+  --color-hover: #2a2d32;
+  --color-selection-inactive: #2c3038;
+
+  --color-status-added: #4fbf7c;
+  --color-status-added-bg: #1d3326;
+  --color-status-modified: #d4a72c;
+  --color-status-modified-bg: #3a3016;
+  --color-status-deleted: #f57b75;
+  --color-status-deleted-bg: #3b2225;
+  --color-status-renamed: #b392f0;
+  --color-status-renamed-bg: #2e2542;
+  --color-status-conflicted: #f08a4b;
+  --color-status-conflicted-bg: #3e2a1a;
+  --color-status-untracked: #9aa1ab;
+  --color-status-untracked-bg: #2c3038;
+
+  --lane-1: #6ea2ff;
+  --lane-2: #4fbf7c;
+  --lane-3: #b392f0;
+  --lane-4: #f0a05a;
+  --lane-5: #4fc3d9;
+  --lane-6: #f070b0;
+  --lane-7: #c8c84f;
+  --lane-8: #f57b75;
 }
 
 *,

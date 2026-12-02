@@ -4,8 +4,9 @@
   import type { Changes } from '../stores/changes.svelte'
   import { Resolution } from '../stores/resolution.svelte'
   import CommitEditor from './CommitEditor.svelte'
-  import ConflictEditor from './ConflictEditor.svelte'
+  import ConflictCard from './ConflictCard.svelte'
   import FileStatusList from './FileStatusList.svelte'
+  import MergeEditor from './MergeEditor.svelte'
   import StagingDiff from './StagingDiff.svelte'
 
   let {
@@ -18,10 +19,13 @@
     onblame?: (path: string) => void
   } = $props()
 
-  // A conflicted file opens the conflict editor instead of the diff. It is
-  // keyed by the row, so a status refresh does not throw away unsaved work.
+  // A conflicted file shows a card with a button for the merge editor instead
+  // of the diff. The card is keyed by the row, so a status refresh does not
+  // throw away unsaved work.
   const conflictKey = $derived(changes.focused?.conflicted ? changes.focused.key : null)
   let resolution = $state.raw<Resolution | null>(null)
+  /** The merge editor is open for this file. It keeps its own state, also if the row changes. */
+  let merging = $state.raw<Resolution | null>(null)
   $effect(() => {
     const key = conflictKey
     untrack(() => {
@@ -61,12 +65,16 @@
   </div>
   <div class="diff">
     {#if resolution}
-      <ConflictEditor {resolution} />
+      <ConflictCard {resolution} onopen={() => (merging = resolution)} />
     {:else}
       <StagingDiff {changes} {onhistory} {onblame} />
     {/if}
   </div>
 </div>
+
+{#if merging}
+  <MergeEditor resolution={merging} onclose={() => (merging = null)} />
+{/if}
 
 <style>
   .changes {
