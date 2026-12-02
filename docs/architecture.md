@@ -25,6 +25,19 @@ Canopy is one window with panes, not a set of pages. SvelteKit would add
 routing and SSR that a desktop app does not use. Shared state lives in
 `.svelte.ts` modules that use runes (`src/lib/stores/`).
 
+### Frontend: icons, tokens and resizable panes
+
+- Icons are SVG files from Lucide (ISC license) in `src/lib/icons/`. The
+  `Icon` component draws them with `currentColor`. There is no runtime
+  dependency. Add a file and its name in `ICON_NAMES` to add an icon.
+- Colours, row heights and toolbar sizes are CSS variables in
+  `src/styles/global.css`, for light and dark. Text, status and lane colours
+  have a contrast of at least 4.5:1 on the background, surface, hover and
+  selection colours. A test checks this.
+- The `Splitter` component resizes a pane with the pointer and the arrow keys.
+  The size is clamped to a minimum and a maximum and saved in local storage
+  per pane key (`canopy.pane.<key>`). The logic is in `src/lib/layout.ts`.
+
 ### Writes go through the `git` CLI
 
 Hooks, config, SSH, GPG signing and credential helpers then work exactly as
