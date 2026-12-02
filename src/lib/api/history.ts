@@ -46,7 +46,7 @@ export interface CommitDetails {
   filesTruncated: boolean
 }
 
-/** `head`: the history of HEAD. `all`: the history of all refs, without the stash. */
+/** `head`: the history of HEAD. `all`: branches, remote branches, tags and HEAD. */
 export type LogScope = 'head' | 'all'
 
 export const logOpen = (repo: string, scope: LogScope = 'head') =>
