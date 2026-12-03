@@ -1,11 +1,15 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { repoPath } from '../api/worktree'
+  import { languageExtension } from '../languages'
   import type { Changes } from '../stores/changes.svelte'
   import { Resolution } from '../stores/resolution.svelte'
+  import { settings } from '../stores/settings.svelte'
   import CommitEditor from './CommitEditor.svelte'
-  import ConflictEditor from './ConflictEditor.svelte'
-  import FileStatusList from './FileStatusList.svelte'
+  import ConflictCard from './ConflictCard.svelte'
+  import ChangesTree from './ChangesTree.svelte'
+  import MergeEditor from './MergeEditor.svelte'
+  import Splitter from './Splitter.svelte'
   import StagingDiff from './StagingDiff.svelte'
 
   let {
@@ -18,10 +22,17 @@
     onblame?: (path: string) => void
   } = $props()
 
-  // A conflicted file opens the conflict editor instead of the diff. It is
-  // keyed by the row, so a status refresh does not throw away unsaved work.
+  // Pane sizes. `Splitter` loads and saves them.
+  let listWidth = $state(320)
+  let unstagedHeight = $state(260)
+
+  // A conflicted file shows a card with a button for the merge editor instead
+  // of the diff. The card is keyed by the row, so a status refresh does not
+  // throw away unsaved work.
   const conflictKey = $derived(changes.focused?.conflicted ? changes.focused.key : null)
   let resolution = $state.raw<Resolution | null>(null)
+  /** The merge editor is open for this file. It keeps its own state, also if the row changes. */
+  let merging = $state.raw<Resolution | null>(null)
   $effect(() => {
     const key = conflictKey
     untrack(() => {
@@ -39,58 +50,112 @@
 </script>
 
 <div class="changes">
-  <div class="side">
-    {#if changes.error}
-      <div class="error" role="alert">
-        <div class="error-head">
-          <strong>{changes.error.title}</strong>
-          <button aria-label="Close the error" onclick={() => changes.dismissError()}>×</button>
-        </div>
-        {#if changes.error.hint}<p>{changes.error.hint}</p>{/if}
-        <pre>{changes.error.message}</pre>
+  {#if changes.error}
+    <div class="error" role="alert">
+      <div class="error-head">
+        <strong>{changes.error.title}</strong>
+        <button aria-label="Close the error" onclick={() => changes.dismissError()}>×</button>
       </div>
-    {/if}
-    {#if changes.status?.truncated}
-      <p class="notice">This repository has more changed files than Canopy can show.</p>
-    {/if}
-    <div class="lists">
-      <FileStatusList {changes} area="unstaged" />
-      <FileStatusList {changes} area="staged" />
+      {#if changes.error.hint}<p>{changes.error.hint}</p>{/if}
+      <pre>{changes.error.message}</pre>
     </div>
-    <CommitEditor {changes} />
-  </div>
-  <div class="diff">
-    {#if resolution}
-      <ConflictEditor {resolution} />
-    {:else}
-      <StagingDiff {changes} {onhistory} {onblame} />
-    {/if}
+  {/if}
+  {#if changes.status?.truncated}
+    <p class="notice">This repository has more changed files than Canopy can show.</p>
+  {/if}
+  <div class="panes">
+    <div class="lists" style:width="{listWidth}px">
+      <div class="list" style:height="{unstagedHeight}px">
+        <ChangesTree {changes} area="unstaged" />
+      </div>
+      <Splitter
+        orientation="horizontal"
+        bind:size={unstagedHeight}
+        min={100}
+        max={900}
+        storageKey="changes-unstaged"
+        label="Resize the unstaged files"
+      />
+      <div class="list grow">
+        <ChangesTree {changes} area="staged" />
+      </div>
+    </div>
+    <Splitter
+      bind:size={listWidth}
+      min={220}
+      max={640}
+      storageKey="changes-lists"
+      label="Resize the file lists"
+    />
+    <div class="work">
+      <div class="diff">
+        {#if resolution}
+          <ConflictCard {resolution} onopen={() => (merging = resolution)} />
+        {:else}
+          <StagingDiff {changes} {onhistory} {onblame} />
+        {/if}
+      </div>
+      <CommitEditor {changes} />
+    </div>
   </div>
 </div>
+
+{#if merging}
+  <MergeEditor
+    resolution={merging}
+    onclose={() => (merging = null)}
+    language={settings.syntaxHighlighting ? languageExtension : undefined}
+  />
+{/if}
 
 <style>
   .changes {
     height: 100%;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(280px, 2fr) 5fr;
-  }
-
-  .side {
-    min-height: 0;
     display: flex;
     flex-direction: column;
-    border-right: 1px solid var(--color-border);
+  }
+
+  .panes {
+    flex: 1;
+    min-height: 0;
+    display: flex;
   }
 
   .lists {
-    flex: 1;
+    flex: none;
+    min-width: 0;
     min-height: 0;
-    display: grid;
-    grid-template-rows: 1fr 1fr;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .list {
+    flex: none;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* The staged list takes the rest. Its minimum keeps it visible in a small window. */
+  .list.grow {
+    flex: 1;
+    min-height: 80px;
+  }
+
+  .lists > .list:first-child {
+    flex: 0 1 auto;
+  }
+
+  .work {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .diff {
+    flex: 1;
     min-width: 0;
     min-height: 0;
   }

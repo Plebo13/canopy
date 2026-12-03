@@ -123,6 +123,8 @@
     position: fixed;
     z-index: 21;
     min-width: 180px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
     margin: 0;
     padding: var(--space-1) 0;
     list-style: none;

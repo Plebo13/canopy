@@ -1,13 +1,13 @@
-//! Resolving conflicts: save an edited file, take one side, and continue a
-//! merge, cherry-pick or revert. Nothing here depends on the operation, so a
-//! rebase can use it later.
+//! Resolving conflicts: save an edited file, take one side, open the user's
+//! merge tool, and continue a merge, cherry-pick or revert. Nothing here
+//! depends on the operation, so a rebase can use it later.
 
 use std::ffi::OsString;
 use std::path::Path;
 
 use serde::Deserialize;
 
-use super::Ops;
+use super::{ApplyOutcome, Ops};
 use crate::git::{CancelToken, GitCli, GitError, RepoPath, Sequence};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -88,6 +88,40 @@ impl Ops {
         .await
     }
 
+    /// Opens the user's merge tool on one conflicted file
+    /// (`git mergetool --no-prompt`) and waits until it closes. Git runs the
+    /// tool from `merge.tool` and `mergetool.<tool>.*` as it is set up;
+    /// Canopy changes none of it. If the tool reports success, Git stages
+    /// the file. If the file still has a conflict after that, the result is
+    /// [`ApplyOutcome::Conflicts`].
+    ///
+    /// Without `merge.tool`, Git would guess a tool, so this returns
+    /// [`GitError::MergeToolNotConfigured`] instead.
+    pub async fn mergetool(
+        &self,
+        repo: &Path,
+        path: &RepoPath,
+        cancel: &CancelToken,
+    ) -> Result<ApplyOutcome, GitError> {
+        let os_path = path.to_os()?;
+        let tool = self.git.config_value(repo, "merge.tool").await?;
+        if tool.is_none_or(|tool| tool.is_empty()) {
+            return Err(GitError::MergeToolNotConfigured);
+        }
+        self.mutate(repo, "mergetool", cancel, |git| async move {
+            let mut args: Vec<OsString> =
+                vec!["mergetool".into(), "--no-prompt".into(), "--".into()];
+            args.push(os_path.clone());
+            git.run(Some(repo), args).await?;
+            if stages(&git, repo, &os_path).await?.is_empty() {
+                Ok(ApplyOutcome::Done)
+            } else {
+                Ok(ApplyOutcome::Conflicts)
+            }
+        })
+        .await
+    }
+
     /// Ends a merge, cherry-pick or revert after all conflicts are resolved.
     /// Git commits with the message it prepared (`MERGE_MSG`); hooks run.
     /// Canopy has no terminal for an editor, so `GIT_EDITOR` is `true` for
@@ -144,9 +178,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::git::ops::ApplyOutcome;
+    use crate::git::ops::OpResult;
     use crate::git::ops::tests::MemoryJournal;
-    use crate::git::test_support::Fixture;
+    use crate::git::test_support::{Fixture, git_config_path};
 
     fn ops(f: &Fixture) -> Ops {
         Ops::new(f.cli(), Arc::new(MemoryJournal::default()))
@@ -338,6 +372,85 @@ mod tests {
             .unwrap();
         let bytes = std::fs::read(f.repo.join("w.txt")).unwrap();
         assert_eq!(bytes, b"a\r\nours\r\ntheirs\r\nz\r\n");
+    }
+
+    /// Sets up the merge tool `fake`: a script that gets `$MERGED` and runs
+    /// `body`. Git trusts its exit code.
+    async fn fake_merge_tool(f: &Fixture, body: &str) {
+        let script = f.home.join("fake-tool.sh");
+        f.write_script(&script, body);
+        let cmd = format!("sh '{}' \"$MERGED\"", git_config_path(&script));
+        f.git(&["config", "merge.tool", "fake"]).await;
+        f.git(&["config", "mergetool.fake.cmd", &cmd]).await;
+        f.git(&["config", "mergetool.fake.trustExitCode", "true"])
+            .await;
+    }
+
+    #[tokio::test]
+    async fn merge_tool_resolves_and_stages_the_file() {
+        let f = Fixture::with_commit().await;
+        f.merge_conflict("c.txt").await;
+        fake_merge_tool(&f, r#"printf 'ours\ntheirs\n' > "$1""#).await;
+        let journal = Arc::new(MemoryJournal::default());
+        let ops = Ops::new(f.cli(), journal.clone());
+
+        let outcome = ops
+            .mergetool(&f.repo, &path("c.txt"), &CancelToken::new())
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, ApplyOutcome::Done);
+        let text = std::fs::read_to_string(f.repo.join("c.txt")).unwrap();
+        assert_eq!(text, "ours\ntheirs\n");
+        assert!(unmerged(&f).await.is_empty());
+        let staged = f.git(&["diff", "--cached", "--name-only"]).await;
+        assert_eq!(staged.trim(), "c.txt");
+        let staged_text = f.git(&["show", ":c.txt"]).await;
+        assert_eq!(staged_text, "ours\ntheirs\n");
+
+        let entries = journal.0.lock().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].operation, "mergetool");
+        assert_eq!(entries[0].result, OpResult::Ok);
+        assert_eq!(
+            entries[0].commands[0],
+            ["mergetool", "--no-prompt", "--", "c.txt"]
+        );
+    }
+
+    #[tokio::test]
+    async fn merge_tool_failure_keeps_the_conflict_and_git_stderr() {
+        let f = Fixture::with_commit().await;
+        f.merge_conflict("c.txt").await;
+        fake_merge_tool(&f, "exit 1").await;
+
+        let err = ops(&f)
+            .mergetool(&f.repo, &path("c.txt"), &CancelToken::new())
+            .await
+            .unwrap_err();
+
+        let GitError::Failed { stderr, .. } = err else {
+            panic!("{err:?}")
+        };
+        assert!(stderr.contains("c.txt"), "{stderr}");
+        assert_eq!(unmerged(&f).await.trim(), "c.txt");
+    }
+
+    #[tokio::test]
+    async fn merge_tool_not_configured_is_a_typed_error() {
+        let f = Fixture::with_commit().await;
+        f.merge_conflict("c.txt").await;
+        let journal = Arc::new(MemoryJournal::default());
+        let ops = Ops::new(f.cli(), journal.clone());
+
+        let err = ops
+            .mergetool(&f.repo, &path("c.txt"), &CancelToken::new())
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, GitError::MergeToolNotConfigured), "{err:?}");
+        assert_eq!(unmerged(&f).await.trim(), "c.txt");
+        assert!(journal.0.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -40,6 +40,13 @@ pub enum GitError {
     #[error("{0}")]
     Stale(String),
 
+    /// A branch or tag has the name of a pseudo ref such as `MERGE_HEAD`, and
+    /// Git cannot tell them apart. Canopy does not guess.
+    #[error(
+        "A branch or tag named {0} hides the state of the operation. Rename the branch or tag."
+    )]
+    AmbiguousRef(String),
+
     /// `git branch -d` would refuse: the branch has commits that are not in
     /// its upstream (or in `HEAD` if it has no upstream). Deleting it anyway
     /// needs a second confirmation.
@@ -50,6 +57,11 @@ pub enum GitError {
     /// anyway needs a second confirmation.
     #[error("the worktree {} has {files} changed or untracked files", path.display())]
     WorktreeDirty { path: PathBuf, files: u64 },
+
+    /// `git mergetool` was asked for, but `merge.tool` is not set. Without
+    /// it, Git would guess a tool, so Canopy stops before that.
+    #[error("no merge tool is set up: set merge.tool in your Git config")]
+    MergeToolNotConfigured,
 
     /// The operation was cancelled by the user.
     #[error("the operation was cancelled")]

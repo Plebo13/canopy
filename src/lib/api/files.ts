@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { ChangeKind, Commit } from './history'
+import type { ApplyOutcome, Sequence } from './operations'
 import type { RepoPath } from './worktree'
 
 /** A commit in the history of one file (see `FileCommit` in Rust). */
@@ -55,6 +56,34 @@ export interface ConflictFile {
 
 export type Side = 'ours' | 'theirs'
 
+/** The last commit on one side that changed the conflicted file. */
+export interface SideCommit {
+  hash: string
+  subject: string
+  author: string
+  /** Author time, Unix time in seconds. */
+  time: number
+}
+
+/** One side of a conflicted file (see `ConflictSide` in Rust). */
+export interface ConflictSide {
+  /**
+   * Branch names, or the short hash if no branch points at the side. A ref
+   * name can contain `,`, so the names are not joined.
+   */
+  label: string[]
+  change: 'modified' | 'added' | 'deleted'
+  lastCommit: SideCommit | null
+}
+
+export interface ConflictSides {
+  operation: Sequence
+  /** The current branch, `HEAD`. */
+  ours: ConflictSide
+  /** The commit that is merged, cherry-picked or reverted. */
+  theirs: ConflictSide
+}
+
 export const fileLogOpen = (repo: string, path: string) =>
   invoke<number>('file_log_open', { repo, path })
 
@@ -70,6 +99,9 @@ export const blame = (repo: string, path: string, commit: string | null) =>
 export const conflictFile = (repo: string, path: RepoPath) =>
   invoke<ConflictFile>('conflict_file', { repo, path })
 
+export const conflictSides = (repo: string, path: RepoPath) =>
+  invoke<ConflictSides>('conflict_sides', { repo, path })
+
 export const saveResolution = (
   repo: string,
   path: RepoPath,
@@ -83,3 +115,11 @@ export const resolveSide = (repo: string, path: RepoPath, side: Side) =>
 
 export const continueSequence = (repo: string, sequence: string, opId: number) =>
   invoke<void>('continue_sequence', { repo, sequence, opId })
+
+/**
+ * Opens the user's merge tool (`git mergetool`) on one conflicted file and
+ * waits until it closes. Without `merge.tool`, fails with the code
+ * `mergeToolNotConfigured`.
+ */
+export const openMergeTool = (repo: string, path: RepoPath, opId: number) =>
+  invoke<ApplyOutcome>('open_merge_tool', { repo, path, opId })

@@ -2,13 +2,15 @@
   import { onDestroy } from 'svelte'
   import type { RepoEntry } from '../api/repos'
   import { shortHash } from '../history'
-  import { headLabel, shortenPath } from '../repos'
+  import { headLabel } from '../repos'
+  import { branchChoices, pullBadge, pushBadge } from '../navigation'
   import { Branches } from '../stores/branches.svelte'
   import { RepoActions } from '../stores/repoActions.svelte'
   import { Changes } from '../stores/changes.svelte'
   import { History } from '../stores/history.svelte'
+  import { Navigation } from '../stores/navigation.svelte'
   import { repos } from '../stores/repos.svelte'
-  import { registerShortcuts, shortcutLabel } from '../stores/shortcuts.svelte'
+  import { registerShortcuts } from '../stores/shortcuts.svelte'
   import ActivityBar from './ActivityBar.svelte'
   import ChangesView from './ChangesView.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
@@ -18,6 +20,8 @@
   import FileView from './FileView.svelte'
   import GitSetupDialog from './GitSetupDialog.svelte'
   import Sidebar from './Sidebar.svelte'
+  import Splitter from './Splitter.svelte'
+  import Toolbar from './Toolbar.svelte'
 
   let { entry, visible }: { entry: RepoEntry; visible: boolean } = $props()
 
@@ -47,18 +51,10 @@
   actions.onConflicts = () => show('changes')
   actions.onOpenRepository = (path) => void repos.addAndOpen(path)
 
-  /** The file whose history or blame is shown instead of the main view. */
-  let fileView = $state<{ path: string; commit: string | null; tab: 'history' | 'blame' } | null>(
-    null,
-  )
-
-  function openFile(path: string, tab: 'history' | 'blame', commit: string | null) {
-    fileView = { path, commit, tab }
-  }
+  const nav = new Navigation()
 
   /** Shows a commit from the file view in the repository history. */
   async function jumpTo(hash: string) {
-    fileView = null
     show('history')
     if (!(await history.reveal(hash))) {
       actions.notice = `Commit ${shortHash(hash)} is not in the history of the current branch.`
@@ -84,9 +80,10 @@
     closeHandler = null
   }
 
-  function below(event: MouseEvent): [number, number] {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    return [rect.left, rect.bottom + 2]
+  /** The place for a menu that opens below `element`. */
+  function belowElement(element: HTMLElement | undefined | null): [number, number] {
+    const rect = element?.getBoundingClientRect()
+    return rect ? [rect.left, rect.bottom + 2] : [0, 0]
   }
 
   /** Lets the user pick a remote from a menu. Resolves `null` if the menu closes. */
@@ -112,13 +109,12 @@
 
   /** Pushes. With more than one remote, the menu to pick one opens below the Push button. */
   function onPush() {
-    const rect = pushButton?.getBoundingClientRect()
-    const [x, y] = rect ? [rect.left, rect.bottom + 2] : [0, 0]
+    const [x, y] = belowElement(toolbar?.pushAnchor())
     void actions.push(refs, (names) => pickRemote(names, x, y))
   }
 
-  function moreMenu(event: MouseEvent) {
-    const [x, y] = below(event)
+  function moreMenu(anchor: HTMLElement) {
+    const [x, y] = belowElement(anchor)
     const remotes = refs?.remotes.filter((r) => r.fetchUrls.length > 0) ?? []
     openMenu(
       [
@@ -134,10 +130,37 @@
           danger: true,
         },
         { label: 'Stash changes…', action: () => actions.stash(), disabled: busy },
+        {
+          label: 'Reload',
+          action: () => {
+            void branches.refresh()
+            void (nav.mode === 'history' ? history.reload() : changes.refresh())
+          },
+          disabled: nav.mode === 'history' ? history.loading : changes.loading,
+        },
+        { label: 'Git setup…', action: () => setup?.show() },
       ],
       x,
       y,
-      'More remote actions',
+      'More actions',
+    )
+  }
+
+  /** The menu of the branch name: check out another local branch. */
+  function branchMenu(anchor: HTMLElement) {
+    const [x, y] = belowElement(anchor)
+    const choices = branchChoices(refs)
+    openMenu(
+      choices.length === 0
+        ? [{ label: 'No local branches', action: () => {}, disabled: true }]
+        : choices.map(({ branch, label }) => ({
+            label,
+            action: () => branches.checkoutLocal(branch),
+            disabled: busy || branch.current,
+          })),
+      x,
+      y,
+      'Check out a branch',
     )
   }
 
@@ -185,9 +208,12 @@
   }
   let loaded = false
   let changesLoaded = false
-  let mode = $state<'history' | 'changes'>('history')
+  // Pane sizes. `Splitter` loads and saves them.
+  let sidebarWidth = $state(240)
+  let listHeight = $state(300)
+  let detailsWidth = $state(320)
   const changeCount = $derived(changes.lists.unstaged.length + changes.lists.staged.length)
-  let pushButton: HTMLButtonElement | undefined = $state()
+  let toolbar: Toolbar | undefined = $state()
   let setup: GitSetupDialog | undefined = $state()
   let sidebar: Sidebar | undefined = $state()
 
@@ -202,7 +228,7 @@
     }
   })
 
-  // The change count in the switch needs the status, also in history mode.
+  // The change count in the sidebar needs the status, also in history mode.
   $effect(() => {
     if (!visible || entry.status.kind !== 'ok') return
     if (!changesLoaded) {
@@ -225,12 +251,11 @@
 
   /** A row in the sidebar shows its commit in the history, if it is loaded. */
   function showCommit(hash: string) {
-    if (mode === 'history') history.selectHash(hash)
+    if (nav.mode === 'history') history.selectHash(hash)
   }
 
   function show(next: 'history' | 'changes') {
-    fileView = null
-    mode = next
+    nav.show(next)
     if (next === 'changes') void changes.refresh()
     else void history.checkForChanges()
   }
@@ -253,15 +278,15 @@
       },
       // These act on the Changes view only, so the key stays free elsewhere.
       stage: () => {
-        if (mode !== 'changes' || fileView) return false
+        if (nav.mode !== 'changes' || nav.fileView) return false
         void changes.stage(changes.selectedIn('unstaged'))
       },
       unstage: () => {
-        if (mode !== 'changes' || fileView) return false
+        if (nav.mode !== 'changes' || nav.fileView) return false
         void changes.unstage(changes.selectedIn('staged'))
       },
       commit: () => {
-        if (mode !== 'changes' || fileView) return false
+        if (nav.mode !== 'changes' || nav.fileView) return false
         void changes.commit()
       },
     })
@@ -270,80 +295,32 @@
 
 <svelte:window onfocus={onWindowFocus} />
 
-<section class="repo" aria-labelledby="repo-title-{entry.name}">
-  <header>
-    <h1 id="repo-title-{entry.name}">{entry.name}</h1>
-    {#if entry.status.kind === 'ok'}
-      <code class="branch" title="Current branch">{headLabel(entry.status.head)}</code>
-    {/if}
-    {#if entry.status.kind === 'ok'}
-      <div class="modes" role="group" aria-label="View">
-        <button
-          aria-pressed={mode === 'history'}
-          title="History ({shortcutLabel('history')})"
-          onclick={() => show('history')}
-        >
-          History
-        </button>
-        <button
-          aria-pressed={mode === 'changes'}
-          title="Changes ({shortcutLabel('changes')})"
-          onclick={() => show('changes')}
-        >
-          Changes{#if changeCount > 0}<span class="badge">{changeCount}</span>{/if}
-        </button>
-      </div>
-    {/if}
-    <span class="path" title={entry.path}>{shortenPath(entry.path, repos.home)}</span>
-    {#if entry.status.kind === 'ok'}
-      <button
-        class="reload"
-        onclick={() => {
-          void branches.refresh()
-          void (mode === 'history' ? history.reload() : changes.refresh())
-        }}
-        disabled={mode === 'history' ? history.loading : changes.loading}
-      >
-        Reload
-      </button>
-      <div class="remote-actions" role="group" aria-label="Remote">
-        <button
-          class="reload"
-          disabled={busy}
-          onclick={() => actions.fetch()}
-          title="Fetch from all remotes ({shortcutLabel('fetch')})"
-        >
-          Fetch
-        </button>
-        <button
-          class="reload"
-          disabled={busy}
-          onclick={() => actions.pull()}
-          title="Pull into the current branch ({shortcutLabel('pull')})"
-        >
-          Pull
-        </button>
-        <button
-          bind:this={pushButton}
-          class="reload"
-          disabled={busy}
-          onclick={onPush}
-          title="Push the current branch ({shortcutLabel('push')})"
-        >
-          Push
-        </button>
-        <button
-          class="reload"
-          aria-label="More remote actions"
-          aria-haspopup="menu"
-          onclick={moreMenu}
-        >
-          ▾
-        </button>
-      </div>
-      <button class="reload" onclick={() => setup?.show()}>Git setup</button>
-    {/if}
-  </header>
+<section class="repo" aria-label={entry.name}>
+  {#if entry.status.kind === 'ok'}
+    <Toolbar
+      bind:this={toolbar}
+      name={entry.name}
+      path={entry.path}
+      branch={headLabel(entry.status.head)}
+      detached={entry.status.head.kind === 'detached'}
+      pull={pullBadge(refs)}
+      push={pushBadge(refs)}
+      {busy}
+      canBranch={!!refs?.headCommit}
+      onfetch={() => actions.fetch()}
+      onpull={() => actions.pull()}
+      onpush={onPush}
+      onstash={() => actions.stash()}
+      onbranch={() => branches.create()}
+      onmore={moreMenu}
+      onbranchmenu={branchMenu}
+    />
+  {:else}
+    <header>
+      <h1>{entry.name}</h1>
+      <span class="path" title={entry.path}>{entry.path}</span>
+    </header>
+  {/if}
 
   {#if entry.status.kind === 'ok'}
     <ActivityBar {actions} />
@@ -385,33 +362,44 @@
     <p class="warning">{entry.status.message}</p>
   {:else}
     <div class="body">
-      <div class="side">
+      <div class="side" style:width="{sidebarWidth}px">
         <Sidebar
           bind:this={sidebar}
           {branches}
           {actions}
           repo={entry.path}
+          name={entry.name}
+          mode={nav.mode}
+          {changeCount}
+          onshow={show}
           onshowcommit={showCommit}
         />
       </div>
+      <Splitter
+        bind:size={sidebarWidth}
+        min={180}
+        max={480}
+        storageKey="sidebar"
+        label="Resize the sidebar"
+      />
       <div class="main">
-        {#if fileView}
-          {#key `${fileView.path}\0${fileView.commit}`}
+        {#if nav.fileView}
+          {#key `${nav.fileView.path}\0${nav.fileView.commit}`}
             <FileView
               repo={entry.path}
-              path={fileView.path}
-              commit={fileView.commit}
-              bind:tab={fileView.tab}
+              path={nav.fileView.path}
+              commit={nav.fileView.commit}
+              bind:tab={nav.fileView.tab}
               onjump={jumpTo}
-              onclose={() => (fileView = null)}
+              onclose={() => nav.closeFile()}
             />
           {/key}
-        {:else if mode === 'changes'}
+        {:else if nav.mode === 'changes'}
           <div class="changes-mode">
             <ChangesView
               {changes}
-              onhistory={(path) => openFile(path, 'history', null)}
-              onblame={(path) => openFile(path, 'blame', null)}
+              onhistory={(path) => nav.openFile(path, 'history', null)}
+              onblame={(path) => nav.openFile(path, 'blame', null)}
             />
           </div>
         {:else}
@@ -419,18 +407,36 @@
             <p class="warning" role="alert">{history.error}</p>
           {/if}
           <div class="split">
-            <div class="list">
+            <div class="list" style:height="{listHeight}px">
               <CommitList {history} label="History of {entry.name}" oncontextmenu={commitMenu} />
             </div>
+            <Splitter
+              orientation="horizontal"
+              bind:size={listHeight}
+              min={120}
+              max={800}
+              storageKey="history-list"
+              label="Resize the commit list"
+            />
             <div class="pane">
-              <div class="details"><CommitDetailsPane {history} /></div>
+              <div class="details" style:width="{detailsWidth}px">
+                <CommitDetailsPane {history} />
+              </div>
+              <Splitter
+                bind:size={detailsWidth}
+                min={220}
+                max={640}
+                storageKey="history-details"
+                label="Resize the commit details"
+              />
               <div class="diff">
                 <DiffView
                   file={history.selectedFile}
                   diff={history.diff}
                   error={history.diffError}
-                  onhistory={(path) => openFile(path, 'history', null)}
-                  onblame={(path) => openFile(path, 'blame', history.selectedCommit?.hash ?? null)}
+                  onhistory={(path) => nav.openFile(path, 'history', null)}
+                  onblame={(path) =>
+                    nav.openFile(path, 'blame', history.selectedCommit?.hash ?? null)}
                 />
               </div>
             </div>
@@ -465,10 +471,6 @@
     font-size: 15px;
   }
 
-  .branch {
-    font-size: var(--font-size-sm);
-  }
-
   .path {
     flex: 1;
     min-width: 0;
@@ -490,11 +492,6 @@
     cursor: pointer;
   }
 
-  .remote-actions {
-    display: flex;
-    gap: 2px;
-  }
-
   .sequence {
     display: flex;
     align-items: center;
@@ -510,53 +507,22 @@
     flex: 1;
   }
 
-  .modes {
-    display: flex;
-    align-self: center;
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-
-  .modes button {
-    padding: 1px var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-    background: var(--color-bg);
-    border: 0;
-    cursor: pointer;
-  }
-
-  .modes button[aria-pressed='true'] {
-    color: var(--color-text);
-    background: var(--color-selection);
-  }
-
-  .badge {
-    margin-left: var(--space-1);
-    padding: 0 5px;
-    font-size: 11px;
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: 8px;
-  }
-
   .body {
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(180px, 240px) 1fr;
+    display: flex;
   }
 
-  .side,
-  .main {
+  .side {
+    flex: none;
     min-height: 0;
     min-width: 0;
   }
 
   .main {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
     display: flex;
     flex-direction: column;
   }
@@ -569,29 +535,33 @@
   .split {
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-rows: 2fr 3fr;
+    display: flex;
+    flex-direction: column;
   }
 
+  /* The size comes from the splitter. The limit keeps room for the pane below in a small window. */
   .list {
+    flex: none;
     min-height: 0;
+    max-height: calc(100% - 120px);
   }
 
   .pane {
+    flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(260px, 2fr) 5fr;
-    border-top: 1px solid var(--color-border);
+    display: flex;
   }
 
-  .details,
+  .details {
+    flex: none;
+    min-height: 0;
+    max-width: calc(100% - 200px);
+  }
+
   .diff {
+    flex: 1;
     min-height: 0;
     min-width: 0;
-  }
-
-  .diff {
-    border-left: 1px solid var(--color-border);
   }
 
   .warning {

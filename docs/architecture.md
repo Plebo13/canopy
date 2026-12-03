@@ -25,6 +25,19 @@ Canopy is one window with panes, not a set of pages. SvelteKit would add
 routing and SSR that a desktop app does not use. Shared state lives in
 `.svelte.ts` modules that use runes (`src/lib/stores/`).
 
+### Frontend: icons, tokens and resizable panes
+
+- Icons are SVG files from Lucide (ISC license) in `src/lib/icons/`. The
+  `Icon` component draws them with `currentColor`. There is no runtime
+  dependency. Add a file and its name in `ICON_NAMES` to add an icon.
+- Colours, row heights and toolbar sizes are CSS variables in
+  `src/styles/global.css`, for light and dark. Text, status and lane colours
+  have a contrast of at least 4.5:1 on the background, surface, hover and
+  selection colours. A test checks this.
+- The `Splitter` component resizes a pane with the pointer and the arrow keys.
+  The size is clamped to a minimum and a maximum and saved in local storage
+  per pane key (`canopy.pane.<key>`). The logic is in `src/lib/layout.ts`.
+
 ### Writes go through the `git` CLI
 
 Hooks, config, SSH, GPG signing and credential helpers then work exactly as
@@ -223,6 +236,14 @@ Canopy works like Fork: it lists repositories that already exist on disk.
 - The frontend opens a stream with `log_open`, reads pages with `log_next`
   and closes it with `log_close`. At most 32 streams stay open; opening one
   more closes the oldest. Dropping a stream kills its Git process.
+- `log_open` has a scope. `head` (the default) shows the history of `HEAD`.
+  `all` shows the history of all branches, remote branches, tags and `HEAD`,
+  for the branch graph. It runs `git log --branches --remotes --tags HEAD`.
+  Canopy names these namespaces and does not use `--all`, so internal refs
+  never show: `refs/stash`, `refs/notes/*`, `refs/prefetch/*` from
+  `git maintenance`, and refs that other tools add. `HEAD` is added, so a
+  detached `HEAD` on no branch shows too. When `HEAD` has no commit (an
+  orphan branch), `HEAD` is left out and the other branches still show.
 - The log uses `--date-order`, so a commit always comes before its parents.
   The branch graph needs this order.
 - `--decorate=full` gives full ref names, so branches, remote branches and
@@ -550,26 +571,127 @@ server on `127.0.0.1`. No test reaches the internet.
   leading `-` are safe. A path that is not UTF-8 also comes with its exact
   bytes (`pathBytes`). The UI sends these bytes back.
 
+### Syntax highlighting
+
+Diffs, the blame view and the merge editor colour code with one engine: the
+Lezer parsers that CodeMirror 6 uses (`@codemirror/language`,
+`@lezer/highlight` and one `@codemirror/lang-*` package per language).
+
+- `src/lib/languages.ts` maps a file extension to a language id
+  (`languageIdForPath`). The set is fixed: JavaScript, JSX, TypeScript, TSX,
+  Rust, Python, JSON, CSS, HTML, Markdown, YAML, C and C++ (one parser), Java
+  and Go. A new language needs its own issue. An unknown extension, or a name
+  without one, shows plain text.
+- Each language loads with a dynamic `import()` (`loadLanguage`) the first
+  time a file needs it. The start bundle does not contain the parsers. Each
+  language loads once. `FileLanguage`
+  (`src/lib/stores/language.svelte.ts`) holds the language of one view and
+  ignores a load that a newer file replaced.
+- `highlightLines` and `highlightDiff` (`src/lib/highlight.ts`) are pure.
+  They parse the text and return lines of tokens: `{ text, classes }`.
+  A component renders each token as a text span with a class. File content
+  never goes into `{@html}`, so it cannot add markup.
+- The classes are the `tok-*` names of `classHighlighter`. The colours are
+  the variables `--tok-*` in `src/styles/global.css`, for light and dark.
+  Each colour has at least 4.5:1 contrast on the normal, added and removed
+  line backgrounds and on the merge editor blocks. The merge editor uses the
+  same classes through `syntaxHighlighting(classHighlighter)`.
+- **Diff limit.** A hunk shows only a part of a file. `highlightDiff` parses
+  the old side of each hunk (context and removed lines) and the new side
+  (context and added lines) as two separate texts. A hunk that starts inside
+  a block comment or a multi-line string can show wrong colours, because the
+  parser did not see the start. Blame parses the whole file, so it does not
+  have this limit.
+- **Size limits.** A text of more than 1,000,000 characters is not
+  highlighted (a whole diff, the blame lines, or a side of the merge
+  editor). A line of more than 2,000 characters shows as plain text. Such a
+  line is parsed as an empty line, so the others keep their colours.
+- The setting "Syntax highlighting" is on by default. It is in the status
+  bar and in local storage (`canopy.syntaxHighlighting`). When it is off, no
+  parser loads.
+- The parse runs on the UI thread, once for each diff or blame. The size
+  limit keeps it short.
+
 ### Conflict editor
 
 - `conflict_file` reads the three versions from the index stages
   (`git ls-files --unmerged`, then `git cat-file blob`) and the working file.
   Text is sent with LF line ends; `crlf` says that the working file uses
   CRLF, and saving converts back.
+- `conflict_sides` reads the two sides of a conflicted file for the
+  conflict overview. The operation comes from `MERGE_HEAD`,
+  `CHERRY_PICK_HEAD` or `REVERT_HEAD`. Canopy reads only the pseudo ref
+  itself (`GitCli::pseudo_ref_commit`): `git rev-parse --symbolic-full-name`
+  must print the name itself. A branch or tag with the same name (for example
+  a fetched tag `MERGE_HEAD`) is not used. If Git finds the name ambiguous,
+  Canopy shows an error and does not guess. The `label` of each side is a
+  list of names (`Vec<String>`), because a ref name can contain `,`. Ours is
+  the current branch (the short hash if `HEAD` is detached; a name that is
+  not UTF-8 is shown with replacement characters). Theirs is the local
+  branches that point at the pseudo ref (`git for-each-ref --points-at`),
+  else the remote branches, else the short hash. The change of each side comes from the index stages
+  of the file, as in the `XY` code of `git status`. The last commit of each
+  side is `git log -1 <side> -- <path>`. A conflict without one of the three
+  pseudo refs (for example from `git stash apply`) gives an error.
 - The editor parses the conflict markers in the working file
   (`src/lib/conflicts.ts`), so `merge.conflictStyle` (`merge`, `diff3`,
   `zdiff3`), merge drivers and `rerere` results stay as Git wrote them.
   Markers that do not form a complete block stay text.
+- The merge editor is a modal that fills the window. It has three panes:
+  ours on the left, theirs on the right and the result below. An optional
+  fourth pane shows the base part of diff3 and zdiff3 markers. The panes
+  are CodeMirror 6 views (core packages only: `@codemirror/state`, `view`
+  and `commands`). `src/lib/mergeView.ts` is the only file that uses them.
+- The model is in `src/lib/mergeEditor.ts`. It has no UI and no CodeMirror.
+  It builds the three panes from the markers and maps each conflict to
+  line ranges in every pane. The result is one text. Each conflict in it
+  has a block (offsets and the sides taken, in the order of the clicks). An
+  open conflict stays in the result with its markers, and the user cannot
+  edit it. A change by the user moves the blocks (`applyChanges`), so edits
+  outside the blocks stay when a choice changes. A new choice replaces only
+  the text of its own block.
+- Every pane text ends each line with a newline, also the last one. A flag
+  keeps the missing final newline of the file. The text still has LF line
+  ends only; `crlf` is used when the file is saved.
+- Scroll is synced on the conflict blocks: the start and the end of each
+  conflict are fixed points, and the lines between them move in proportion
+  (`alignLine`).
+- The keys of the merge editor are in `src/lib/shortcuts.ts` with the scope
+  `merge`. The app does not run them; the dialog reads them itself, so they
+  can share a key with an app shortcut (Cmd/Ctrl+Enter).
+- `Resolution` (`src/lib/stores/resolution.svelte.ts`) holds the state:
+  the model, the result, the selected conflict, and the save and cancel
+  steps. Resolve is possible when no conflict is open. "Stage with markers"
+  asks first. Cancel asks first when the user changed something.
+- `MergeEditor` has a `language` property for a CodeMirror language
+  extension. `ChangesView` gives it `languageExtension` (see "Syntax
+  highlighting"). The panes get the extension in a compartment, so turning
+  the setting off takes it away at once.
 - Saving writes the file through the command layer (operation `resolve`);
   "mark resolved" also runs `git add`. Staging a file with markers asks
   first.
 - A whole side: `git checkout --ours|--theirs` and `git add`. If that side
   deleted the file, `git rm`. Binary, non-UTF-8 and files over 5 MB offer
-  only this.
+  only this. `ConflictCard` shows it in the Changes view, with a button
+  that opens the merge editor for the other files.
 - Continue runs `git merge|cherry-pick|revert --continue` with
   `GIT_EDITOR=true`, so Git uses its prepared message without an editor.
   To change the message, commit from the commit editor. Nothing in the
   editor depends on the operation, so a rebase can use it later.
+- "Merge in external tool" (`open_merge_tool`) runs
+  `git mergetool --no-prompt -- <path>` through the command layer
+  (operation `mergetool`). It waits until the tool closes, and Cancel kills
+  the process tree, which includes the tool. In the Flatpak, it runs on the
+  host like all Git commands.
+- Git runs the tool from `merge.tool`, `mergetool.<tool>.cmd`,
+  `mergetool.<tool>.trustExitCode` and `mergetool.keepBackup` as the user
+  set them. Canopy does not change these settings. If the tool reports
+  success, Git stages the file. The result is `ApplyOutcome::Conflicts` if
+  the file still has a conflict after that, else `Done`. If the tool fails,
+  the error shows Git's stderr.
+- If `merge.tool` is not set, Git would guess a tool. Canopy reads
+  `merge.tool` first and stops with the error code
+  `mergeToolNotConfigured`, so the UI can point to the Git setup view.
 - When stderr is empty, a failed command shows stdout (for example
   "nothing to commit" from `git revert --continue`).
 

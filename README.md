@@ -16,10 +16,21 @@ Canopy can do these things now:
 - Add all repositories in a folder with **Scan Folder…**.
 - Show the current branch of each repository.
 - Open repositories in tabs. Canopy opens the same tabs again at the next start.
+- Use the toolbar for Fetch, Pull, Push, Stash and a new branch. Pull and
+  Push show how many commits the current branch is behind or ahead. The
+  repository name and the current branch are in the center. Choose the branch
+  to check out another local branch.
+- Use the sidebar entries **Local Changes** and **All Commits** to switch
+  between the changes and the history. Drag the borders of the sidebar, the
+  commit list and the commit details to resize them. Canopy saves the sizes.
 - Show the commit history of the current branch, with branches and tags.
 - Show the message, author, parents and changed files of a commit.
 - Show the diff of a changed file, inline or side by side.
-- Stage and unstage files, hunks and single lines. Discard changes.
+- Show the changes as two file trees, Unstaged and Staged, with the diff on
+  the right and the commit box below the diff. Switch each tree to a list.
+  Select a folder to stage or unstage all files in it. Drag the borders of
+  the trees to resize them.
+- Stage and unstage files, folders, hunks and single lines. Discard changes.
 - Commit and amend. Hooks and commit signing work as in the terminal.
 - Show local branches, remote branches and tags in the sidebar. Local
   branches show how many commits they are ahead of or behind their upstream.
@@ -37,8 +48,13 @@ Canopy can do these things now:
 - Create, open and remove worktrees.
 - Show the history of one file, also across renames.
 - Show the blame of a file: the commit, author and date of each line.
-- Resolve merge, cherry-pick and revert conflicts in a 3-way editor. Then
-  continue or abort.
+- Resolve merge, cherry-pick and revert conflicts in a merge editor. It shows
+  ours on the left, theirs on the right and the editable result below.
+  Take one side or both for each conflict. Then continue or abort.
+- Show code in colour in diffs, in blame and in the merge editor. This works
+  for JavaScript, TypeScript, Rust, Python, JSON, CSS, HTML, Markdown, YAML,
+  C, C++, Java and Go. Other files show as plain text. Turn it off with
+  "Syntax highlighting" in the status bar.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Run the primary actions with the keyboard. Press `?` or Cmd+/ (Ctrl+/ on
