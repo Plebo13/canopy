@@ -61,3 +61,39 @@ export const refFingerprint = (repo: string) => invoke<string>('ref_fingerprint'
 
 export const commitDetails = (repo: string, hash: string) =>
   invoke<CommitDetails>('commit_details', { repo, hash })
+
+export type TreeEntryKind = 'file' | 'folder' | 'link' | 'submodule'
+
+/** One entry of a folder in a commit (see `TreeEntry` in Rust). */
+export interface TreeEntry {
+  /** The last part of the path. */
+  name: string
+  /** The path from the top of the repository, with `/` between parts. */
+  path: string
+  /** Exact bytes, only if the path is not valid UTF-8. Send them back. */
+  pathBytes?: number[]
+  kind: TreeEntryKind
+  /** Size in bytes for files and links. `null` for folders and submodules. */
+  size: number | null
+}
+
+/** The content of one file in a commit (see `FileBlob` in Rust). */
+export interface FileBlob {
+  /** `null` if the file is binary, not UTF-8, or larger than 5 MB. */
+  text: string | null
+  binary: boolean
+  size: number
+  /** The file is larger than 5 MB and was not loaded. */
+  truncated: boolean
+}
+
+/**
+ * Lists one folder level of `commit` (a full or abbreviated hash). An empty
+ * `dir` is the top folder. Pass `dirBytes` from `TreeEntry.pathBytes`.
+ */
+export const treeList = (repo: string, commit: string, dir: string, dirBytes?: number[]) =>
+  invoke<TreeEntry[]>('tree_list', { repo, commit, dir, dirBytes: dirBytes ?? null })
+
+/** Reads one file of `commit`. Pass `pathBytes` from `TreeEntry.pathBytes`. */
+export const fileAt = (repo: string, commit: string, path: string, pathBytes?: number[]) =>
+  invoke<FileBlob>('file_at', { repo, commit, path, pathBytes: pathBytes ?? null })

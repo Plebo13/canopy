@@ -86,6 +86,8 @@ pub fn run() {
             commands::history::log_close,
             commands::history::commit_details,
             commands::history::commit_file_diff,
+            commands::history::tree_list,
+            commands::history::file_at,
             commands::worktree::status,
             commands::worktree::worktree_diff,
             commands::worktree::stage_paths,

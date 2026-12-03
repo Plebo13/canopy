@@ -461,6 +461,18 @@ impl GitProcess {
         Ok(self.stdout.read_until(delimiter, buf).await?)
     }
 
+    /// Reads stdout into `buf` until the output ends or `buf` holds `limit`
+    /// bytes. Returns the number of bytes read. Git can have more output
+    /// when `buf` is full; drop the process to stop it.
+    pub async fn read_to_limit(
+        &mut self,
+        buf: &mut Vec<u8>,
+        limit: usize,
+    ) -> Result<usize, GitError> {
+        let room = limit.saturating_sub(buf.len()) as u64;
+        Ok((&mut self.stdout).take(room).read_to_end(buf).await?)
+    }
+
     /// Waits for Git to exit after all output was read. A non-zero exit
     /// becomes [`GitError::Failed`] with Git's stderr.
     pub async fn finish(mut self) -> Result<(), GitError> {
