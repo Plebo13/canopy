@@ -12,6 +12,12 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     strip_verbatim_prefix(canonical)
 }
 
+/// Like [`normalize_path`], but fails if the path cannot be resolved, for
+/// example because it does not exist.
+pub fn canonical_path(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(strip_verbatim_prefix)
+}
+
 #[cfg(windows)]
 fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     let stripped = path

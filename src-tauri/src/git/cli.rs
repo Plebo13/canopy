@@ -79,8 +79,13 @@ impl GitCli {
         self
     }
 
-    pub(in crate::git) fn observer(&self) -> Option<Arc<dyn CommandObserver>> {
+    pub(crate) fn observer(&self) -> Option<Arc<dyn CommandObserver>> {
         self.observer.clone()
+    }
+
+    /// Git runs on the host of the Flatpak that Canopy runs in.
+    pub(crate) fn on_host(&self) -> bool {
+        self.on_host
     }
 
     /// A copy for the command layer: its commands are marked as mutations
