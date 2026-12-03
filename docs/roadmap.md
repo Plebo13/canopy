@@ -481,6 +481,12 @@ No test reaches the internet: LFS tests use a local remote.
       go back (CAN-82).
 - [ ] File Tree tab: Copy path gives no feedback to a screen reader. After a
       failed copy, the error icon stays when you select another file (CAN-82).
+- [ ] File tree at a commit: a short hash can resolve to a tag or a branch
+      with the same name, not to the commit. The UI sends full hashes today
+      (CAN-84).
+- [ ] File tree at a commit: a folder with a missing blob does not list. In a
+      partial clone, the list can fetch blobs from the remote only to get the
+      sizes (CAN-84).
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
       The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
