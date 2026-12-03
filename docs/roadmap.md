@@ -334,12 +334,12 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
 - [x] One file tree for the Changes view and the commit details: folders,
       status badges, tree/list toggle, keyboard navigation, multi-select.
       The Changes view and the Changes tab of the commit details use it.
-- [~] Commit details with the tabs Commit, Changes and File Tree. The header
-  shows a local avatar (initials, no network), the author, the short
-  hash, the date and the subject. The Commit tab shows the metadata and
-  the message. The Changes tab shows the file tree and the diff. The diff
-  header has icon buttons for inline, side by side, history and blame.
-  The File Tree tab follows in FT-2.
+- [x] Commit details with the tabs Commit, Changes and File Tree. The header
+      shows a local avatar (initials, no network), the author, the short hash,
+      the date and the subject. The Commit tab shows the metadata and the
+      message. The Changes tab shows the file tree and the diff. The diff header
+      has icon buttons for inline, side by side, history and blame. The File Tree
+      tab shows the folders of the commit, loaded one level at a time.
 - [x] Changes view: Unstaged and Staged as trees, the diff on the right, the
       commit box below the diff.
 - [~] Branch graph lanes (moved from phase 7): one lane per line of descent,
@@ -362,7 +362,7 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       through the command layer, with the user's `merge.tool` setup.
 - [x] Syntax highlighting (decision 13) in diffs, file views and the merge
       editor, for a fixed set of languages. A setting turns it off.
-- [ ] File tree at a commit (moved from "Later", decision 13): browse the
+- [x] File tree at a commit (moved from "Later", decision 13): browse the
       folders of a commit, open a file, then History or Blame.
 - [ ] Open in (decision 13): open the repo or a file in the file manager, a
       terminal, the user's editor or the default program. No shell. Each
@@ -476,6 +476,10 @@ No test reaches the internet: LFS tests use a local remote.
 - [ ] Commit details: the subject, the author and the message do not set
       the text direction, so right-to-left text can show in the wrong
       order (CAN-82).
+- [ ] File Tree tab: after an error, Retry does nothing when you selected
+      another commit before the error (CAN-82).
+- [ ] File Tree tab: Copy path gives no feedback to a screen reader
+      (CAN-82).
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
       The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and

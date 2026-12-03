@@ -37,6 +37,7 @@
     focusId = null,
     rowActions,
     onexpand,
+    ontoggle,
     onopen,
     onfocuschange,
   }: {
@@ -63,6 +64,8 @@
     rowActions?: Snippet<[TreeNode]>
     /** A folder that is not loaded was expanded. Load its children, then update `entries`. */
     onexpand?: (folderPath: string) => void
+    /** The user opened or closed a folder. For callers that keep the open folders. */
+    ontoggle?: (folderPath: string, expanded: boolean) => void
     /** Enter or double click on a file. */
     onopen?: (file: FileNode) => void
     /** The focused row changed. `null` when there is none. */
@@ -134,6 +137,7 @@
 
   function setExpanded(folder: FolderNode, expanded: boolean) {
     toggled.set(folder.path, expanded)
+    ontoggle?.(folder.path, expanded)
     if (expanded && !folder.loaded) onexpand?.(folder.path)
   }
 

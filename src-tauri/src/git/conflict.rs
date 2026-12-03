@@ -13,7 +13,7 @@ use super::{ConflictKind, GitCli, GitError, RepoPath, Sequence};
 pub const MAX_CONFLICT_BYTES: usize = 5 * 1024 * 1024;
 
 /// Git looks at this many bytes for a NUL byte to tell binary files.
-const BINARY_CHECK_BYTES: usize = 8000;
+pub(super) const BINARY_CHECK_BYTES: usize = 8000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,10 +145,30 @@ impl GitCli {
 
     async fn blob(&self, repo: &Path, object: &str) -> Result<Vec<u8>, GitError> {
         super::log::validate_object_id(object)?;
-        Ok(self
-            .run(Some(repo), ["cat-file", "blob", object])
-            .await?
-            .stdout)
+        // One byte more than the limit shows that the version is too large.
+        self.read_blob(repo, object.as_ref(), MAX_CONFLICT_BYTES + 1)
+            .await
+    }
+
+    /// Reads a blob with `git cat-file blob <spec>`. `spec` is an object ID
+    /// or `<commit>:<path>`; the caller makes sure that it is not an option.
+    /// Reads at most `limit` bytes. If it gets `limit` bytes, the blob can
+    /// be larger, and Git is stopped.
+    pub(super) async fn read_blob(
+        &self,
+        repo: &Path,
+        spec: &std::ffi::OsStr,
+        limit: usize,
+    ) -> Result<Vec<u8>, GitError> {
+        let mut process = self.spawn(Some(repo), ["cat-file".as_ref(), "blob".as_ref(), spec])?;
+        let mut bytes = Vec::new();
+        process.read_to_limit(&mut bytes, limit).await?;
+        if bytes.len() < limit {
+            // All output is read: Git's exit status tells if the blob exists.
+            process.finish().await?;
+        }
+        // Else dropping the process stops Git.
+        Ok(bytes)
     }
 
     /// Reads the two sides of a conflicted file: the branch, what the side
@@ -381,7 +401,7 @@ fn side_changes(kind: ConflictKind) -> (SideChange, SideChange) {
     }
 }
 
-fn is_binary(bytes: &[u8]) -> bool {
+pub(super) fn is_binary(bytes: &[u8]) -> bool {
     bytes.len() > MAX_CONFLICT_BYTES
         || bytes[..bytes.len().min(BINARY_CHECK_BYTES)].contains(&0)
         || std::str::from_utf8(bytes).is_err()
