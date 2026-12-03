@@ -1,0 +1,203 @@
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { ConflictFile, ConflictSides } from '../api/files'
+import type { HeadInfo } from '../api/worktree'
+import { Changes } from './changes.svelte'
+import { confirm } from './confirm.svelte'
+import { RepoActions } from './repoActions.svelte'
+import { Resolution } from './resolution.svelte'
+
+const file: ConflictFile = {
+  base: 'base\n',
+  ours: 'ours\n',
+  theirs: 'theirs\n',
+  working: '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n',
+  hasBase: true,
+  hasOurs: true,
+  hasTheirs: true,
+  binary: false,
+  crlf: false,
+}
+
+const sides: ConflictSides = {
+  operation: 'merge',
+  ours: {
+    label: ['main'],
+    change: 'modified',
+    lastCommit: { hash: 'a'.repeat(40), subject: 'Ours', author: 'A', time: 1 },
+  },
+  theirs: { label: ['feature'], change: 'deleted', lastCommit: null },
+}
+
+type Call = { cmd: string; args: Record<string, unknown> }
+
+function backend(answers: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
+  const calls: Call[] = []
+  mockIPC((cmd, args) => {
+    const a = (args ?? {}) as Record<string, unknown>
+    calls.push({ cmd, args: a })
+    if (answers[cmd]) return answers[cmd](a)
+    if (cmd === 'conflict_file') return file
+    if (cmd === 'conflict_sides') return sides
+    return null
+  })
+  return calls
+}
+
+async function asked() {
+  for (let i = 0; i < 50 && !confirm.pending; i++) await new Promise((res) => setTimeout(res, 1))
+  return confirm.pending
+}
+
+const path = { path: 'c.txt' }
+
+afterEach(() => clearMocks())
+
+describe('conflict overview state', () => {
+  it('loads both sides next to the file', async () => {
+    backend()
+    const r = new Resolution('/repo', path)
+    await r.load()
+    expect(r.sides?.ours.label).toEqual(['main'])
+    expect(r.sides?.theirs.change).toBe('deleted')
+    expect(r.sidesError).toBeNull()
+    expect(r.file).not.toBeNull()
+  })
+
+  it('keeps the file and shows the full error if the sides fail', async () => {
+    backend({
+      conflict_sides: () => {
+        throw { message: 'fatal: ambiguous argument MERGE_HEAD\nhint: more' }
+      },
+    })
+    const r = new Resolution('/repo', path)
+    await r.load()
+    expect(r.file).not.toBeNull()
+    expect(r.sides).toBeNull()
+    expect(r.sidesError).toBe('fatal: ambiguous argument MERGE_HEAD\nhint: more')
+    expect(r.error).toBeNull()
+  })
+
+  it('keeps the card checked while the confirmation is open, and unchecks it after a no', async () => {
+    const calls = backend()
+    const r = new Resolution('/repo', path)
+    await r.load()
+    const done = r.chooseSide('ours', { ours: 'main', theirs: 'feature' })
+    expect((await asked())?.title).toBe('Use the main version?')
+    expect(r.taking).toBe('ours')
+    confirm.answer(false)
+    await done
+    expect(r.taking).toBeNull()
+    expect(calls.some((c) => c.cmd === 'resolve_side')).toBe(false)
+  })
+
+  it('shows that no merge tool is set up, without an error', async () => {
+    backend({
+      open_merge_tool: () => {
+        throw { message: 'No merge tool', code: 'mergeToolNotConfigured' }
+      },
+    })
+    const r = new Resolution('/repo', path)
+    let changed = 0
+    r.onChanged = () => changed++
+    await r.load()
+    await r.openExternal()
+    expect(r.toolMissing).toBe(true)
+    expect(r.error).toBeNull()
+    expect(r.externalOpId).toBeNull()
+    expect(changed).toBe(0)
+  })
+
+  it('refreshes and reads the file again after the external tool closed', async () => {
+    const calls = backend({ open_merge_tool: () => 'done' })
+    const r = new Resolution('/repo', path)
+    const order: string[] = []
+    r.onChanged = () => order.push('refresh')
+    await r.load()
+    await r.openExternal()
+    const tool = calls.find((c) => c.cmd === 'open_merge_tool')
+    expect(tool?.args.path).toEqual(path)
+    expect(typeof tool?.args.opId).toBe('number')
+    expect(order).toEqual(['refresh'])
+    expect(calls.filter((c) => c.cmd === 'conflict_file')).toHaveLength(2)
+  })
+
+  it('shows a failed merge tool with its message', async () => {
+    backend({
+      open_merge_tool: () => {
+        throw { message: 'git mergetool failed\nexit 1' }
+      },
+    })
+    const r = new Resolution('/repo', path)
+    await r.load()
+    await r.openExternal()
+    expect(r.error).toBe('git mergetool failed\nexit 1')
+    expect(r.toolMissing).toBe(false)
+  })
+})
+
+describe('resolve a side, refresh, continue', () => {
+  it('runs in this order', async () => {
+    const calls = backend({ continue_sequence: () => null })
+    const r = new Resolution('/repo', path)
+    const actions = new RepoActions('/repo')
+    const order: string[] = []
+    r.onChanged = () => order.push('refresh')
+    await r.load()
+
+    const take = r.chooseSide('theirs', { ours: 'main', theirs: 'feature' })
+    await asked()
+    confirm.answer(true)
+    await take
+    await actions.continueSequence('merge')
+
+    const relevant = calls
+      .map((c) => c.cmd)
+      .filter((c) => c === 'resolve_side' || c === 'continue_sequence')
+    expect(relevant).toEqual(['resolve_side', 'continue_sequence'])
+    expect(order).toEqual(['refresh'])
+    const resolveAt = calls.findIndex((c) => c.cmd === 'resolve_side')
+    const continueAt = calls.findIndex((c) => c.cmd === 'continue_sequence')
+    expect(resolveAt).toBeLessThan(continueAt)
+    expect(calls[continueAt].args.sequence).toBe('merge')
+  })
+})
+
+describe('banner sides in the Changes store', () => {
+  const head: HeadInfo = {
+    message: null,
+    pushedTo: [],
+    merging: true,
+    sequence: 'merge',
+    sequenceMessage: null,
+  }
+  const entry = {
+    kind: { type: 'unmerged' },
+    path: 'c.txt',
+    origPath: null,
+    staged: 'unmodified',
+    unstaged: 'unmodified',
+    submodule: false,
+  }
+
+  it('reads the sides once from the first conflicted file, and clears them after the merge', async () => {
+    let current: HeadInfo = head
+    let entries: unknown[] = [entry]
+    const calls = backend({
+      status: () => ({ branch: {}, entries, truncated: false }),
+      head_info: () => current,
+    })
+    const changes = new Changes('/repo')
+    await changes.refresh()
+    await new Promise((res) => setTimeout(res, 5))
+    expect(changes.sequenceSides?.theirs.label).toEqual(['feature'])
+    await changes.refresh()
+    await new Promise((res) => setTimeout(res, 5))
+    expect(calls.filter((c) => c.cmd === 'conflict_sides')).toHaveLength(1)
+
+    current = { ...head, merging: false, sequence: null }
+    entries = []
+    await changes.refresh()
+    expect(changes.sequenceSides).toBeNull()
+  })
+})

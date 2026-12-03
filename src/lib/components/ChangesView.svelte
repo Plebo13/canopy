@@ -6,7 +6,7 @@
   import { Resolution } from '../stores/resolution.svelte'
   import { settings } from '../stores/settings.svelte'
   import CommitEditor from './CommitEditor.svelte'
-  import ConflictCard from './ConflictCard.svelte'
+  import ConflictOverview from './ConflictOverview.svelte'
   import ChangesTree from './ChangesTree.svelte'
   import MergeEditor from './MergeEditor.svelte'
   import Splitter from './Splitter.svelte'
@@ -16,17 +16,20 @@
     changes,
     onhistory,
     onblame,
+    onsetup,
   }: {
     changes: Changes
     onhistory?: (path: string) => void
     onblame?: (path: string) => void
+    /** Opens the Git setup, for the merge tool. */
+    onsetup?: () => void
   } = $props()
 
   // Pane sizes. `Splitter` loads and saves them.
   let listWidth = $state(320)
   let unstagedHeight = $state(260)
 
-  // A conflicted file shows a card with a button for the merge editor instead
+  // A conflicted file shows the conflict overview with the two side cards instead
   // of the diff. The card is keyed by the row, so a status refresh does not
   // throw away unsaved work.
   const conflictKey = $derived(changes.focused?.conflicted ? changes.focused.key : null)
@@ -90,7 +93,7 @@
     <div class="work">
       <div class="diff">
         {#if resolution}
-          <ConflictCard {resolution} onopen={() => (merging = resolution)} />
+          <ConflictOverview {resolution} onopen={() => (merging = resolution)} {onsetup} />
         {:else}
           <StagingDiff {changes} {onhistory} {onblame} />
         {/if}

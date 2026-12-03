@@ -4,6 +4,7 @@
   import { shortHash } from '../history'
   import { headLabel } from '../repos'
   import { branchChoices, pullBadge, pushBadge } from '../navigation'
+  import { bannerText, sequenceNames } from '../sequence'
   import { Branches } from '../stores/branches.svelte'
   import { RepoActions } from '../stores/repoActions.svelte'
   import { Changes } from '../stores/changes.svelte'
@@ -68,7 +69,6 @@
   const sequence = $derived(changes.head?.sequence ?? null)
   const conflicted = $derived(changes.lists.unstaged.filter((i) => i.conflicted).length)
   const currentBranch = $derived(refs?.head?.kind === 'branch' ? refs.head.name : null)
-  const sequenceNames = { merge: 'merge', cherryPick: 'cherry-pick', revert: 'revert' } as const
 
   function openMenu(items: MenuItem[], x: number, y: number, label: string) {
     menu = { items, x, y, label }
@@ -327,24 +327,19 @@
     {#if sequence}
       <div class="sequence" role="status">
         <span>
-          {#if conflicted > 0}
-            The {sequenceNames[sequence]} stopped on conflicts in {conflicted === 1
-              ? '1 file'
-              : `${conflicted} files`}. Resolve them in Changes, or abort the {sequenceNames[
-              sequence
-            ]}.
-          {:else}
-            All conflicts are resolved. Continue commits with Git's message. To change the message,
-            commit from Changes.
-          {/if}
+          {bannerText(sequence, conflicted, changes.sequenceSides, currentBranch)}
         </span>
-        {#if conflicted > 0}
+        {#if conflicted > 0 && nav.mode !== 'changes'}
           <button class="reload" onclick={() => show('changes')}>Show conflicts</button>
-        {:else}
-          <button class="reload" disabled={busy} onclick={() => actions.continueSequence(sequence)}>
-            Continue {sequenceNames[sequence]}
-          </button>
         {/if}
+        <button
+          class="reload"
+          disabled={busy || conflicted > 0}
+          title={conflicted > 0 ? 'Fix the conflicts first.' : undefined}
+          onclick={() => actions.continueSequence(sequence)}
+        >
+          Continue {sequenceNames[sequence]}
+        </button>
         <button class="reload" disabled={busy} onclick={() => actions.abort(sequence)}>
           Abort {sequenceNames[sequence]}
         </button>
@@ -400,6 +395,7 @@
               {changes}
               onhistory={(path) => nav.openFile(path, 'history', null)}
               onblame={(path) => nav.openFile(path, 'blame', null)}
+              onsetup={() => setup?.show()}
             />
           </div>
         {:else}
@@ -490,6 +486,11 @@
     border: 1px solid var(--color-border);
     border-radius: 6px;
     cursor: pointer;
+  }
+
+  .reload:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .sequence {

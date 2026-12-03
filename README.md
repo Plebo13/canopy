@@ -51,6 +51,10 @@ Canopy can do these things now:
 - Resolve merge, cherry-pick and revert conflicts in a merge editor. It shows
   ours on the left, theirs on the right and the editable result below.
   Take one side or both for each conflict. Then continue or abort.
+- Show a banner while a merge, cherry-pick or revert is stopped on conflicts.
+  It names the branches and counts the conflicts. For a conflicted file, two
+  cards show the branch, the change and the last commit of each side. Use
+  a whole side, open the merge editor, or open your merge tool.
 - Show code in colour in diffs, in blame and in the merge editor. This works
   for JavaScript, TypeScript, Rust, Python, JSON, CSS, HTML, Markdown, YAML,
   C, C++, Java and Go. Other files show as plain text. Turn it off with

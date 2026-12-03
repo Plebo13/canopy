@@ -1,6 +1,7 @@
 import * as api from '../api/files'
-import type { ConflictFile, Side } from '../api/files'
-import { errorMessage } from '../api/git'
+import type { ConflictFile, ConflictSides, Side } from '../api/files'
+import { errorCode, errorMessage } from '../api/git'
+import { cancelOperation, newOpId } from '../api/worktree'
 import type { RepoPath } from '../api/worktree'
 import {
   applyChanges,
@@ -38,6 +39,16 @@ export class Resolution {
   active = $state(0)
   /** Show the base part of diff3 conflicts. */
   showBase = $state(false)
+  /** Both sides of the conflict, for the overview cards. `null` while they load. */
+  sides = $state.raw<ConflictSides | null>(null)
+  /** Why the sides could not be read. The rest of the overview still works. */
+  sidesError = $state<string | null>(null)
+  /** The side that the user is taking now (confirmation or write in progress). */
+  taking = $state<Side | null>(null)
+  /** The external merge tool is open for this file, with the ID to cancel it. */
+  externalOpId = $state<number | null>(null)
+  /** No merge tool is set up in Git: the overview points to the Git setup. */
+  toolMissing = $state(false)
   /** The text that is on disk now, for the check if something changed. */
   private saved = ''
 
@@ -79,10 +90,18 @@ export class Resolution {
   async load(): Promise<void> {
     const generation = ++this.generation
     this.error = null
+    // The sides are only for the cards: if they fail, the file still opens.
+    const sides = api
+      .conflictSides(this.repo, this.path)
+      .then((value) => ({ value, error: null }))
+      .catch((err) => ({ value: null, error: errorMessage(err) }))
     try {
       const file = await api.conflictFile(this.repo, this.path)
+      const result = await sides
       if (generation !== this.generation) return
       this.file = file
+      this.sides = result.value
+      this.sidesError = result.error
       this.saved = file.working ?? ''
       this.reset()
     } catch (err) {
@@ -214,11 +233,62 @@ export class Resolution {
     await this.run(() => api.resolveSide(this.repo, this.path, side))
   }
 
-  private async run(action: () => Promise<void>): Promise<boolean> {
+  /** Takes a whole side from a card. `taking` keeps the card checked until it is done. */
+  async chooseSide(side: Side, labels: { ours: string; theirs: string }): Promise<void> {
+    if (this.taking || this.busy) return
+    this.taking = side
+    try {
+      await this.takeSide(side, labels)
+    } finally {
+      this.taking = null
+    }
+  }
+
+  /**
+   * Opens the merge tool of the user and waits until it closes. Without a
+   * configured tool, `toolMissing` is set instead of an error. The caller
+   * reads the result from the file again after it (`onChanged`).
+   */
+  async openExternal(): Promise<void> {
+    if (!this.file || this.busy) return
+    const opId = newOpId()
+    this.externalOpId = opId
+    this.toolMissing = false
+    await this.run(async () => {
+      try {
+        await api.openMergeTool(this.repo, this.path, opId)
+      } catch (err) {
+        if (errorCode(err) === 'mergeToolNotConfigured') {
+          this.toolMissing = true
+          return false
+        }
+        // After a cancel the tool may have saved the file: read it again.
+        if (errorCode(err) !== 'cancelled') throw err
+      } finally {
+        this.externalOpId = null
+      }
+      return true
+    })
+    if (this.file && !this.error && !this.toolMissing) await this.load()
+  }
+
+  /** Stops the external merge tool that Canopy waits for. */
+  async cancelExternal(): Promise<void> {
+    if (this.externalOpId === null) return
+    try {
+      await cancelOperation(this.externalOpId)
+    } catch (err) {
+      this.error = errorMessage(err)
+    }
+  }
+
+  /** Runs a change of the file. If `action` returns `false`, nothing changed and `onChanged` is not called. */
+  private async run(action: () => Promise<void | boolean>): Promise<boolean> {
     this.busy = true
     this.error = null
     try {
-      await action()
+      const changed = await action()
+      if (changed === false) return false
       this.onChanged?.()
       return true
     } catch (err) {
