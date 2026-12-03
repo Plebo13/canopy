@@ -28,7 +28,12 @@ Canopy can do these things now:
 - Show the author, the short hash, the date and the subject of a commit in
   a header. Use the tab **Commit** to read the metadata, the parents and the
   full message. Use the tab **Changes** to see the changed files as a tree
-  and the diff of the selected file.
+  and the diff of the selected file. Use the tab **File Tree** to browse all
+  files of the commit. Open a folder to load it. Select a file to read it
+  with line numbers and syntax colours. The buttons copy the path or open the
+  history or the blame of the file. A binary file shows only its size. The
+  tab keeps the open folders and the selected file when you select another
+  commit.
 - Show the diff of a changed file, inline or side by side. Use the icon
   buttons in the diff header to switch the layout or to open the history or
   the blame of the file.

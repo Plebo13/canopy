@@ -5,8 +5,10 @@
   import { formatTime, hasSeparateCommitter, shortHash, splitMessage } from '../history'
   import { tabForKey } from '../tabList'
   import type { DetailsTab, History } from '../stores/history.svelte'
+  import { TreeAt } from '../stores/treeAt.svelte'
   import Avatar from './Avatar.svelte'
   import DiffView from './DiffView.svelte'
+  import FileBlobView from './FileBlobView.svelte'
   import FileTree from './FileTree.svelte'
   import RefBadges from './RefBadges.svelte'
   import Splitter from './Splitter.svelte'
@@ -23,10 +25,11 @@
     onblame?: (path: string) => void
   } = $props()
 
-  /** The tabs, in order. The File Tree tab (FT-2) is added here. */
+  /** The tabs, in order. */
   const TABS: { id: DetailsTab; label: string }[] = [
     { id: 'commit', label: 'Commit' },
     { id: 'changes', label: 'Changes' },
+    { id: 'tree', label: 'File Tree' },
   ]
 
   const ids = `details-${Math.random().toString(36).slice(2)}-`
@@ -80,6 +83,26 @@
   }
 
   const openFile = (node: FileNode) => onfocuschange(node)
+
+  // The File Tree tab: the files of the commit, loaded one folder at a time.
+  const treeAt = $derived(new TreeAt(history.repo))
+  // The tab loads when it is shown, and again when another commit is selected.
+  $effect(() => {
+    if (history.detailsTab !== 'tree' || !commit) return
+    const hash = commit.hash
+    untrack(() => void treeAt.show(hash))
+  })
+
+  let treeSelected = $state<ReadonlySet<string>>(new Set())
+  $effect(() => {
+    const path = treeAt.selectedPath
+    untrack(() => (treeSelected = path === null ? new Set() : new Set([path])))
+  })
+
+  /** Moving the focus to a file shows its content. A folder does not change it. */
+  function onTreeFocus(node: TreeNode | null) {
+    if (node?.kind === 'file') treeAt.select(node.id)
+  }
 </script>
 
 <section class="details" aria-label="Commit details">
@@ -219,6 +242,60 @@
           error={history.diffError}
           {onhistory}
           {onblame}
+        />
+      </div>
+    </div>
+
+    <div
+      class="panel changes-tab"
+      role="tabpanel"
+      id={panelId('tree')}
+      aria-labelledby={tabId('tree')}
+      hidden={history.detailsTab !== 'tree'}
+    >
+      <div class="tree-pane" style:width="{treeWidth}px">
+        {#if treeAt.error}
+          <div class="error note" role="alert">
+            <p>{treeAt.error}</p>
+            <button type="button" onclick={() => void treeAt.show(commit.hash)}>Retry</button>
+          </div>
+        {:else if treeAt.entries.length === 0 && treeAt.loading}
+          <p class="muted note">Loading…</p>
+        {:else}
+          <div class="tree" aria-busy={treeAt.loading}>
+            <FileTree
+              entries={treeAt.entries}
+              label="Files of {shortHash(commit.hash)}"
+              bind:selected={treeSelected}
+              defaultExpanded={false}
+              focusId={treeAt.selectedPath}
+              empty="This commit has no files."
+              onexpand={(dir) => void treeAt.loadFolder(dir)}
+              ontoggle={(dir, expanded) => treeAt.setExpanded(dir, expanded)}
+              onfocuschange={onTreeFocus}
+              onopen={(node) => treeAt.select(node.id)}
+            />
+          </div>
+        {/if}
+      </div>
+      <Splitter
+        bind:size={treeWidth}
+        min={160}
+        max={640}
+        storageKey="details-tree"
+        label="Resize the file tree"
+      />
+      <div class="diff">
+        <FileBlobView
+          path={treeAt.selectedPath}
+          entry={treeAt.selectedEntry}
+          blob={treeAt.blob}
+          loading={treeAt.blobLoading}
+          error={treeAt.blobError}
+          vanished={treeAt.vanished}
+          {onhistory}
+          {onblame}
+          onretry={() => treeAt.retryBlob()}
         />
       </div>
     </div>
@@ -366,6 +443,25 @@
   .note,
   .tree-pane > .error {
     padding: var(--space-3);
+  }
+
+  .tree-pane > .error p {
+    margin: 0 0 var(--space-2);
+  }
+
+  .tree-pane > .error button {
+    padding: 1px var(--space-2);
+    font: inherit;
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .tree-pane > .error button:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 1px;
   }
 
   .diff {

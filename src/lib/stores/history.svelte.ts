@@ -17,7 +17,7 @@ const DIFF_CACHE_SIZE = 30
 const DETAILS_DELAY_MS = 60
 
 /** The tabs of the commit details. Add `fileTree` here when the File Tree tab exists. */
-export type DetailsTab = 'commit' | 'changes'
+export type DetailsTab = 'commit' | 'changes' | 'tree'
 
 /** The history of one repository, loaded page by page. One per open tab. */
 export class History {

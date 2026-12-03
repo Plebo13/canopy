@@ -196,6 +196,18 @@ describe('FileTree', () => {
     expect(spacer.style.height).toBe(`${5010 * 24}px`)
   })
 
+  it('calls ontoggle when a folder opens or closes, also by a click on the chevron', () => {
+    const ontoggle = vi.fn()
+    const { tree, rows } = setup([{ path: 'src', folder: true, loaded: false }], { ontoggle })
+    press(tree(), 'Home')
+    press(tree(), 'ArrowRight')
+    expect(ontoggle).toHaveBeenLastCalledWith('src', true)
+    rows()[0].querySelector<HTMLElement>('.chevron')!.click()
+    flushSync()
+    expect(ontoggle).toHaveBeenLastCalledWith('src', false)
+    expect(ontoggle).toHaveBeenCalledTimes(2)
+  })
+
   it('shows a loading row, calls onexpand, and shows the children when they arrive', () => {
     const onexpand = vi.fn()
     const { tree, state, names } = setup(

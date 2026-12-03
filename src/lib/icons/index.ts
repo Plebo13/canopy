@@ -17,6 +17,7 @@ export const ICON_NAMES = [
   'circle-alert',
   'cloud',
   'columns-2',
+  'copy',
   'ellipsis',
   'external-link',
   'file',
