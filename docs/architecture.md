@@ -585,10 +585,19 @@ through a shell, and each start shows in the command log.
 
 | Target        | Without `path`              | With `path`                                |
 | ------------- | --------------------------- | ------------------------------------------ |
-| `fileManager` | Opens the repo folder       | Selects the file                           |
+| `fileManager` | Opens the repo folder (1)   | Selects the file or folder                 |
 | `terminal`    | Terminal in the repo folder | Terminal in the folder of the file         |
 | `editor`      | `<command> <repo>`          | `<command> <file>`                         |
 | `defaultApp`  | Opens the repo folder       | Opens the file with the OS default program |
+
+(1) On macOS, the file manager selects the repo folder in its parent folder.
+It does not open the folder. `/usr/bin/open` starts a folder that is a
+bundle (for example `Tool.app` or `x.prefPane`), and a clone of
+`https://host/x/Tool.app.git` gets the folder `Tool.app`. Git sets no
+quarantine flag, so Gatekeeper does not check it. A fixed list cannot know
+all bundle types, so macOS always selects. On Windows and Linux, a repo
+folder with a type from `EXECUTABLE_TYPES` is selected too, as a second
+guard.
 
 - File manager and default program use the Rust functions of
   `tauri-plugin-opener` (`reveal_item_in_dir`, `open_path`). The plugin is
@@ -598,10 +607,11 @@ through a shell, and each start shows in the command log.
   Flatpak), it opens the folder through the OpenURI portal.
 - The default program does not open files that the OS would run. The UI
   shows an error that tells the user to use the file manager. Canopy refuses:
-  - Files of a type in `EXECUTABLE_TYPES` (any case): programs, scripts,
-    installers and links. For example Windows `.exe`, `.bat`, `.ps1`,
-    `.py`, `.msh`, `.library-ms`; macOS `.app`, `.command`, `.prefPane`,
-    `.kext`; Linux `.desktop`, `.sh`.
+  - Files and folders of a type in `EXECUTABLE_TYPES` (any case):
+    programs, scripts, installers and links. For example Windows `.exe`,
+    `.bat`, `.ps1`, `.py`, `.msh`, `.library-ms`, `.msix`, `.wsb`; macOS
+    `.app`, `.command`, `.prefPane`, `.kext`, `.mobileconfig`; Linux
+    `.desktop`, `.sh`, `.run`, `.flatpakref`.
   - On Windows, also each type in `PATHEXT`.
   - On macOS and Linux, a file with any execute bit, whatever its name.
     Git keeps this bit (mode 100755), so a cloned repository can set it,
@@ -634,6 +644,10 @@ Commands from a setting:
   cannot find a program in the repository. On Windows the extensions of
   `PATHEXT` are tried (for example `code.cmd`). A program inside the
   repository is refused.
+- A program that starts with `-` is refused. In the Flatpak,
+  `flatpak-spawn` would read it as its own option.
+- The error for a quote that is not closed does not contain the command,
+  because the command can contain a secret and the error goes to the log.
 - The editor gets the path as the last argument. A terminal command gets no
   extra argument: it runs in the folder. For terminals that need the folder
   as an argument, the user can write `.`, for example
@@ -641,12 +655,17 @@ Commands from a setting:
 
 Default terminals:
 
-- macOS: `/usr/bin/open -a Terminal <dir>`.
+- macOS: `/usr/bin/open -a /System/Applications/Utilities/Terminal.app --
+  <dir>`. If that app does not exist, `/Applications/Utilities/Terminal.app`.
+  Canopy uses the full path, not the name `Terminal`.
 - Windows: `wt -d <dir>`. If `wt` is not found, or the folder contains `;`
-  (which `wt` reads as its own separator), `cmd` in the folder, in a new
-  console window.
+  (which `wt` reads as its own separator), `%SystemRoot%\System32\cmd.exe`
+  in the folder, in a new console window. Canopy does not search `PATH` for
+  `cmd`.
 - Linux: the first found of `x-terminal-emulator`, `gnome-terminal`,
   `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`, in the folder.
+- As for a command from a setting, a default terminal inside the repository
+  is refused.
 
 Processes:
 
@@ -655,6 +674,10 @@ Processes:
   get a new console window and other programs get none (so `code.cmd` does
   not show a console). Canopy waits for the process in a background thread,
   so no zombie stays, but it never stops the process.
+- On Windows, an editor that resolves to `.cmd` or `.bat` runs through
+  `cmd.exe /c` inside Rust std. This is safe only with Rust 1.77.2 or later
+  (CVE-2024-24576: std escapes the arguments for `cmd.exe`). Canopy sets
+  `rust-version = "1.90"`.
 - The tests use a fake `Launcher`. No test starts a terminal or an editor.
 
 Flatpak:
