@@ -8,10 +8,21 @@
     type TreeEntry,
     type TreeNode,
   } from '../fileTree'
+  import { fileMenuItems, type OpenHandler } from '../openIn'
   import type { Changes } from '../stores/changes.svelte'
+  import { settings } from '../stores/settings.svelte'
   import FileTree from './FileTree.svelte'
 
-  let { changes, area }: { changes: Changes; area: DiffSide } = $props()
+  let {
+    changes,
+    area,
+    onopenin,
+  }: {
+    changes: Changes
+    area: DiffSide
+    /** Opens a file in another program ("Open in"). Without it, the files have no menu. */
+    onopenin?: OpenHandler
+  } = $props()
 
   /** Files given to the tree at most; "Stage all" and "Unstage all" still include all files. */
   const MAX_ROWS = 2000
@@ -103,6 +114,13 @@
       {focusId}
       empty={staged ? 'No staged changes.' : 'No unstaged changes.'}
       {onopen}
+      menuItems={onopenin &&
+        ((file) =>
+          fileMenuItems(file.path, onopenin, {
+            hasEditor: settings.hasEditor,
+            // A deleted file is not in the working tree.
+            exists: file.status !== 'deleted',
+          }))}
       onfocuschange={(node) => {
         if (node?.kind === 'file') changes.focusFile(area, node.id)
       }}

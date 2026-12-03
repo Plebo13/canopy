@@ -24,6 +24,7 @@
     type TreeRow,
   } from '../fileTree'
   import { visibleRange } from '../history'
+  import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import Icon from './Icon.svelte'
 
   let {
@@ -36,6 +37,7 @@
     empty = 'No files.',
     focusId = null,
     rowActions,
+    menuItems,
     onexpand,
     ontoggle,
     onopen,
@@ -62,6 +64,11 @@
     focusId?: string | null
     /** Buttons at the end of a file or folder row. They show on hover and on the focused row. */
     rowActions?: Snippet<[TreeNode]>
+    /**
+     * The entries of the context menu of a file. The menu opens on right click, on the
+     * Menu key and on Shift+F10. A file without entries has no menu.
+     */
+    menuItems?: (file: FileNode) => MenuItem[]
     /** A folder that is not loaded was expanded. Load its children, then update `entries`. */
     onexpand?: (folderPath: string) => void
     /** The user opened or closed a folder. For callers that keep the open folders. */
@@ -80,6 +87,7 @@
   let viewport: HTMLDivElement | undefined = $state()
   let scrollTop = $state(0)
   let height = $state(0)
+  let menu = $state.raw<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null)
   let focusKey: string | null = $state(null)
   let anchorKey: string | null = $state(null)
   /** Folders the user opened or closed. Other folders follow `defaultExpanded`. */
@@ -211,6 +219,33 @@
     else onopen?.(row.node)
   }
 
+  /** Opens the context menu of a file row at the place `x`, `y`. */
+  function openMenu(index: number, x: number, y: number): boolean {
+    const row = rows[index]
+    if (!menuItems || row?.kind !== 'file') return false
+    const items = menuItems(row.node)
+    if (items.length === 0) return false
+    menu = { items, x, y, label: `Actions for ${row.node.path}` }
+    return true
+  }
+
+  function onContextMenu(event: MouseEvent) {
+    const el = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
+    if (!el) return
+    const index = Number(el.dataset.index)
+    // The menu takes the focus from here, and gives it back to the tree.
+    viewport?.focus()
+    const row = rows[index]
+    // A right click inside a selection keeps it. Outside, it selects the file, as a click does.
+    if (row?.kind === 'file' && menuItems)
+      moveTo(index, selected.has(row.node.id) ? 'none' : 'single')
+    if (openMenu(index, event.clientX, event.clientY)) event.preventDefault()
+  }
+
+  function closeMenu() {
+    menu = null
+  }
+
   let typed = ''
   let typedTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -225,6 +260,15 @@
     const go = (index: number, step: 1 | -1) => {
       event.preventDefault()
       moveTo(focusable(Math.max(0, Math.min(rows.length - 1, index)), step), how)
+    }
+
+    // The Menu key and Shift+F10 open the menu of the focused file.
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      const rect = document.getElementById(idPrefix + focusedIndex)?.getBoundingClientRect()
+      if (openMenu(focusedIndex, rect ? rect.left + 40 : 0, rect ? rect.bottom : 0)) {
+        event.preventDefault()
+      }
+      return
     }
 
     switch (event.key) {
@@ -352,6 +396,7 @@
       onscroll={() => (scrollTop = viewport?.scrollTop ?? 0)}
       onclick={onClick}
       ondblclick={onDblClick}
+      oncontextmenu={onContextMenu}
       onkeydown={onKeydown}
       onfocus={onFocus}
     >
@@ -452,6 +497,9 @@
     {#if loadError}
       <pre class="load-error" role="alert">{loadError}</pre>
     {/if}
+  {/if}
+  {#if menu}
+    <ContextMenu items={menu.items} x={menu.x} y={menu.y} label={menu.label} onclose={closeMenu} />
   {/if}
 </div>
 

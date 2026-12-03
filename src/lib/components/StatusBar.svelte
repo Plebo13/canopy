@@ -1,7 +1,7 @@
 <script lang="ts">
   import { commandLog } from '../stores/commandLog.svelte'
   import { gitInfo } from '../stores/git.svelte'
-  import { settings, THEMES, type Theme } from '../stores/settings.svelte'
+  import { settings, settingsDialog, THEMES, type Theme } from '../stores/settings.svelte'
   import { shortcutHelp, shortcutLabel } from '../stores/shortcuts.svelte'
 
   const themeLabels: Record<Theme, string> = { light: 'Light', dark: 'Dark', system: 'System' }
@@ -33,6 +33,14 @@
     onclick={() => (settings.syntaxHighlighting = !settings.syntaxHighlighting)}
   >
     Syntax highlighting
+  </button>
+  <button
+    class="toggle"
+    title="Set the terminal and the editor for Open in"
+    aria-haspopup="dialog"
+    onclick={() => (settingsDialog.open = true)}
+  >
+    Settings
   </button>
   <button
     class="toggle"

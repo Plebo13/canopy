@@ -243,4 +243,108 @@ describe('FileTree', () => {
     setup([], { empty: 'Nothing changed.' })
     expect(target.textContent).toContain('Nothing changed.')
   })
+
+  describe('context menu', () => {
+    const menuEntries = () => [...document.querySelectorAll('[role="menuitem"]')]
+    const open = vi.fn()
+    const menuItems = (file: FileNode) => [
+      { label: `Open ${file.path}`, action: () => open(file.id) },
+    ]
+    const rightClick = (row: HTMLElement) => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      row.dispatchEvent(event)
+      flushSync()
+      return event
+    }
+
+    /** The focus goes to the folder `src`, then `src/lib`, then the file `src/lib/a.ts`. */
+    const focusFirstFile = (tree: HTMLElement) => {
+      tree.focus()
+      press(tree, 'ArrowDown')
+      press(tree, 'ArrowDown')
+    }
+
+    beforeEach(() => open.mockClear())
+    afterEach(() => document.querySelectorAll('[role="menu"]').forEach((m) => m.remove()))
+
+    it('opens on a right click on a file, selects it, and moves the focus to the tree', () => {
+      const { rows, tree, state } = setup(files, { menuItems })
+      const row = rows().find((r) => r.textContent?.includes('b.ts'))!
+      const event = rightClick(row)
+      expect(event.defaultPrevented).toBe(true)
+      expect(document.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe(
+        'Actions for src/lib/b.ts',
+      )
+      expect(menuEntries().map((e) => e.textContent?.trim())).toEqual(['Open src/lib/b.ts'])
+      expect([...state.selected]).toEqual(['src/lib/b.ts'])
+      // The tree had the focus, so the menu gives it back there.
+      expect(document.activeElement).not.toBe(document.body)
+      expect(tree()).toBeTruthy()
+    })
+
+    it('keeps a selection of several files when the click is inside it', () => {
+      const { rows, state } = setup(files, { menuItems })
+      state.selected = new Set(['src/lib/a.ts', 'src/lib/b.ts'])
+      flushSync()
+      rightClick(rows().find((r) => r.textContent?.includes('b.ts'))!)
+      expect([...state.selected].sort()).toEqual(['src/lib/a.ts', 'src/lib/b.ts'])
+    })
+
+    it('opens with the Menu key and with Shift+F10 on the focused file', () => {
+      const { tree } = setup(files, { menuItems })
+      tree().focus()
+      focusFirstFile(tree())
+      press(tree(), 'ContextMenu')
+      expect(menuEntries()).toHaveLength(1)
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Escape')
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+      press(tree(), 'F10', { shiftKey: true })
+      expect(menuEntries()).toHaveLength(1)
+    })
+
+    it('runs an entry with Enter, and Escape closes the menu and returns the focus', () => {
+      const { tree } = setup(files, { menuItems })
+      focusFirstFile(tree())
+      press(tree(), 'ContextMenu')
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Escape')
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+      expect(document.activeElement).toBe(tree())
+      press(tree(), 'ContextMenu')
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Enter')
+      expect(open).toHaveBeenCalledExactlyOnceWith('src/lib/a.ts')
+      expect(document.activeElement).toBe(tree())
+    })
+
+    it('keeps the keys of the menu away from the owner of the tree', () => {
+      const { tree } = setup(files, { menuItems })
+      const outer = vi.fn()
+      document.body.addEventListener('keydown', outer)
+      focusFirstFile(tree())
+      press(tree(), 'ContextMenu')
+      outer.mockClear()
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Delete')
+      document.body.removeEventListener('keydown', outer)
+      expect(outer).not.toHaveBeenCalled()
+    })
+
+    it('has no menu on a folder, without menuItems, or with no entries', () => {
+      const { rows } = setup(files, { menuItems })
+      const folder = rows().find((r) => r.getAttribute('aria-expanded') !== null)!
+      expect(rightClick(folder).defaultPrevented).toBe(false)
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+    })
+
+    it('leaves the browser menu alone when there is no menuItems', () => {
+      const { rows } = setup(files)
+      expect(
+        rightClick(rows().find((r) => r.textContent?.includes('b.ts'))!).defaultPrevented,
+      ).toBe(false)
+    })
+
+    it('shows no menu when the callback gives no entries', () => {
+      const { rows } = setup(files, { menuItems: () => [] })
+      rightClick(rows().find((r) => r.textContent?.includes('b.ts'))!)
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+    })
+  })
 })
