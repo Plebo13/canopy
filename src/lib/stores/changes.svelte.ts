@@ -353,11 +353,6 @@ export class Changes {
   // ---- Helpers ----
 
   /**
-   * A stopped merge, cherry-pick or revert: offer Git's prepared message in
-   * an empty editor. When the sequence ends (abort), an unchanged prepared
-   * message is cleared again.
-   */
-  /**
    * Reads the names of the sides for the banner from the first conflicted
    * file. If that fails, the banner works without the names; the conflict
    * overview of the file shows the error.
@@ -380,6 +375,11 @@ export class Changes {
     }
   }
 
+  /**
+   * A stopped merge, cherry-pick or revert: offer Git's prepared message in
+   * an empty editor. When the sequence ends (abort), an unchanged prepared
+   * message is cleared again.
+   */
   private usePreparedMessage(head: HeadInfo): void {
     const empty = !this.subject.trim() && !this.body.trim()
     if (head.sequenceMessage && empty && !this.amend) {

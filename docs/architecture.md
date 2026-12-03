@@ -651,8 +651,18 @@ Lezer parsers that CodeMirror 6 uses (`@codemirror/language`,
   first.
 - A whole side: `git checkout --ours|--theirs` and `git add`. If that side
   deleted the file, `git rm`. Binary, non-UTF-8 and files over 5 MB offer
-  only this. `ConflictCard` shows it in the Changes view, with a button
-  that opens the merge editor for the other files.
+  only this. `ConflictOverview` shows it in the Changes view (see below).
+- The merge banner shows while a merge, cherry-pick or revert is stopped
+  (`head_info.sequence`). `bannerText` (`src/lib/sequence.ts`) builds the
+  text. The names of the sides come from `conflict_sides` of the first
+  conflicted file; `Changes.sequenceSides` keeps them until the operation
+  ends. "Fix N conflicts" counts the conflicted files. Continue is off
+  while a conflict is left.
+- `ConflictOverview` shows two side cards for the selected conflicted file:
+  the branch, the change kind and the last commit. A checked card asks for
+  confirmation, then runs `resolve_side` for the whole file. "Merge in
+  Canopy" opens the merge editor. "Merge in external tool" runs
+  `open_merge_tool`. If no tool is set, it points to the Git setup.
 - Continue runs `git merge|cherry-pick|revert --continue` with
   `GIT_EDITOR=true`, so Git uses its prepared message without an editor.
   To change the message, commit from the commit editor. Nothing in the
