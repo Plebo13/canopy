@@ -6,7 +6,7 @@ use tauri::State;
 
 use super::{CommandError, CommandResult};
 use crate::git::ops::{ApplyOutcome, Side};
-use crate::git::{Blame, ConflictFile, FileLogPage, RepoPath, Sequence};
+use crate::git::{Blame, ConflictFile, ConflictSides, FileLogPage, RepoPath, Sequence};
 use crate::state::AppState;
 
 /// Largest page the frontend may ask for.
@@ -71,6 +71,16 @@ pub async fn conflict_file(
     path: RepoPath,
 ) -> CommandResult<ConflictFile> {
     Ok(state.git.conflict_file(Path::new(&repo), &path).await?)
+}
+
+/// The branch, change and last commit of each side of a conflicted file.
+#[tauri::command]
+pub async fn conflict_sides(
+    state: State<'_, AppState>,
+    repo: String,
+    path: RepoPath,
+) -> CommandResult<ConflictSides> {
+    Ok(state.git.conflict_sides(Path::new(&repo), &path).await?)
 }
 
 /// Writes the resolved text; with `mark_resolved` also stages the file.
