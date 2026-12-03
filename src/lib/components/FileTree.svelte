@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack, type Snippet } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { stateLabel } from '../changes'
   import {
@@ -33,6 +34,8 @@
     defaultExpanded = true,
     showModeToggle = true,
     empty = 'No files.',
+    focusId = null,
+    rowActions,
     onexpand,
     onopen,
     onfocuschange,
@@ -51,6 +54,13 @@
     showModeToggle?: boolean
     /** Text for a tree without files. */
     empty?: string
+    /**
+     * The id of a file that the caller wants focused, for example after a refresh. The tree
+     * moves its focus there when this value changes. It does not change the selection.
+     */
+    focusId?: string | null
+    /** Buttons at the end of a file or folder row. They show on hover and on the focused row. */
+    rowActions?: Snippet<[TreeNode]>
     /** A folder that is not loaded was expanded. Load its children, then update `entries`. */
     onexpand?: (folderPath: string) => void
     /** Enter or double click on a file. */
@@ -106,6 +116,20 @@
     if ([...selected].some((id) => !ids.has(id))) {
       selected = new Set([...selected].filter((id) => ids.has(id)))
     }
+  })
+
+  // Only `focusId` is tracked: the tree keeps its own focus while the caller's value stays.
+  $effect(() => {
+    const id = focusId
+    if (id === null) return
+    untrack(() => {
+      const key = fileKey(id)
+      const index = indexByKey.get(key)
+      if (index === undefined || focusKey === key) return
+      focusKey = key
+      anchorKey = key
+      reveal(index)
+    })
   })
 
   function setExpanded(folder: FolderNode, expanded: boolean) {
@@ -405,6 +429,17 @@
                   </span>
                 {/if}
               {/if}
+              {#if rowActions}
+                <!-- The buttons have their own click handlers; the row must not see these clicks. -->
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <span
+                  class="row-actions"
+                  onclick={(e) => e.stopPropagation()}
+                  ondblclick={(e) => e.stopPropagation()}
+                >
+                  {@render rowActions(node)}
+                </span>
+              {/if}
             </div>
           {/if}
         {/each}
@@ -520,6 +555,18 @@
 
   .dir {
     color: var(--color-text-muted);
+  }
+
+  .row-actions {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    visibility: hidden;
+  }
+
+  .row:hover .row-actions,
+  .row.focused .row-actions {
+    visibility: visible;
   }
 
   .badge {

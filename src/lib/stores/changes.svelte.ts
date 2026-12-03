@@ -61,7 +61,6 @@ export class Changes {
 
   readonly repo: string
   private lineAnchor: LinePos | null = null
-  private rowAnchor: string | null = null
   private generation = 0
   private commitOpId: number | null = null
   /** The prepared message that the editor was filled with, if any. */
@@ -135,32 +134,28 @@ export class Changes {
   // ---- Row selection ----
 
   /**
-   * Selects a row. `toggle` adds or removes it (Cmd/Ctrl+click), `range`
-   * selects from the last clicked row in the same list (Shift+click).
+   * Selects files of one list. `ids` are the paths (`entry.path`) that the file tree
+   * reports; a selected folder gives all its files. Files that are not in the list are
+   * ignored. Selecting in one list clears the selection in the other.
    */
-  selectRow(key: string, mode: 'single' | 'toggle' | 'range' = 'single'): void {
-    const item = this.findItem(key)
-    if (!item) return
-    if (mode === 'toggle') {
-      this.selectedKeys = toggleKey(this.selectedKeys, key, true)
-    } else if (mode === 'range' && this.rowAnchor) {
-      const list = this.listOf(item.area)
-      const from = list.findIndex((i) => i.key === this.rowAnchor)
-      const to = list.indexOf(item)
-      if (from === -1) {
-        this.selectedKeys = keySet([key])
-      } else {
-        const [a, b] = [Math.min(from, to), Math.max(from, to)]
-        this.selectedKeys = keySet(list.slice(a, b + 1).map((i) => i.key))
-      }
-    } else {
-      this.selectedKeys = keySet([key])
-    }
-    if (mode !== 'range') this.rowAnchor = key
-    if (this.focusedKey !== key) {
-      this.focusedKey = key
-      void this.loadDiff()
-    }
+  setSelection(area: api.DiffSide, ids: Iterable<string>): void {
+    const keys = [...ids].map((id) => `${area}:${id}`).filter((key) => this.findItem(key))
+    const same =
+      keys.length === this.selectedKeys.size && keys.every((key) => this.selectedKeys.has(key))
+    if (!same) this.selectedKeys = keySet(keys)
+  }
+
+  /** Shows the diff of one file. The selection stays as it is. */
+  focusFile(area: api.DiffSide, id: string): void {
+    const key = `${area}:${id}`
+    if (this.focusedKey === key || !this.findItem(key)) return
+    this.focusedKey = key
+    void this.loadDiff()
+  }
+
+  /** The paths of the selected rows of one list. */
+  selectedIdsIn(area: api.DiffSide): ReadonlySet<string> {
+    return keySet(this.selectedIn(area).map((i) => i.entry.path))
   }
 
   /** The selected rows of one list. */
