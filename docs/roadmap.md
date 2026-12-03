@@ -476,10 +476,11 @@ No test reaches the internet: LFS tests use a local remote.
 - [ ] Commit details: the subject, the author and the message do not set
       the text direction, so right-to-left text can show in the wrong
       order (CAN-82).
-- [ ] File Tree tab: after an error, Retry does nothing when you selected
-      another commit before the error (CAN-82).
-- [ ] File Tree tab: Copy path gives no feedback to a screen reader
-      (CAN-82).
+- [ ] File Tree tab: when the folders of a newly selected commit do not load,
+      Retry does nothing. The error stays until you select another commit and
+      go back (CAN-82).
+- [ ] File Tree tab: Copy path gives no feedback to a screen reader. After a
+      failed copy, the error icon stays when you select another file (CAN-82).
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
       The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
