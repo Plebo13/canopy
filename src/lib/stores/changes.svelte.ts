@@ -1,4 +1,6 @@
 import type { FileDiff } from '../api/diff'
+import { conflictSides } from '../api/files'
+import type { ConflictSides } from '../api/files'
 import { errorMessage } from '../api/git'
 import * as api from '../api/worktree'
 import type { HeadInfo, PatchAction, Status } from '../api/worktree'
@@ -54,6 +56,12 @@ export class Changes {
   body = $state('')
   amend = $state(false)
   head = $state.raw<HeadInfo | null>(null)
+  /**
+   * The two sides of the running merge, cherry-pick or revert, for the banner.
+   * `null` until a conflicted file gives them, and while no sequence runs.
+   */
+  sequenceSides = $state.raw<ConflictSides | null>(null)
+  private sidesSequence: HeadInfo['sequence'] = null
   committing = $state(false)
 
   /** Called after HEAD moved, so the history can reload. */
@@ -83,6 +91,7 @@ export class Changes {
       this.status = status
       this.head = head
       this.usePreparedMessage(head)
+      void this.updateSequenceSides(head)
     } catch (err) {
       this.showError('Could not read the status', err)
       return
@@ -348,6 +357,29 @@ export class Changes {
    * an empty editor. When the sequence ends (abort), an unchanged prepared
    * message is cleared again.
    */
+  /**
+   * Reads the names of the sides for the banner from the first conflicted
+   * file. If that fails, the banner works without the names; the conflict
+   * overview of the file shows the error.
+   */
+  private async updateSequenceSides(head: HeadInfo): Promise<void> {
+    if (!head.sequence) {
+      this.sequenceSides = null
+      this.sidesSequence = null
+      return
+    }
+    if (this.sidesSequence === head.sequence && this.sequenceSides) return
+    const file = this.lists.unstaged.find((i) => i.conflicted)
+    if (!file) return
+    this.sidesSequence = head.sequence
+    try {
+      const sides = await conflictSides(this.repo, api.repoPath(file.entry))
+      if (this.head?.sequence === head.sequence) this.sequenceSides = sides
+    } catch {
+      this.sidesSequence = null
+    }
+  }
+
   private usePreparedMessage(head: HeadInfo): void {
     const empty = !this.subject.trim() && !this.body.trim()
     if (head.sequenceMessage && empty && !this.amend) {

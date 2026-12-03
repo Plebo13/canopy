@@ -341,9 +341,9 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       with merge and fork edges. An option shows all branches, not only
       `HEAD`. The graph is computed page by page; Canopy never loads the full
       history. The list gets the columns Subject, Author, Hash and Date.
-- [ ] Merge banner: "Merging branch 'X' into 'Y'. Fix N conflicts and then
+- [x] Merge banner: "Merging branch 'X' into 'Y'. Fix N conflicts and then
       continue." with Abort and Continue. Same for cherry-pick and revert.
-- [ ] Conflict overview: for the selected file, one card per side with the
+- [x] Conflict overview: for the selected file, one card per side with the
       branch, the change kind and the last commit. Take a whole side, open
       the merge editor, or open the external merge tool.
 - [ ] Interactive merge editor (decision 10): a modal with ours on the left,
