@@ -1,0 +1,234 @@
+import { flushSync, mount, unmount } from 'svelte'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withChildren, type FileNode, type TreeEntry } from '../fileTree'
+import FileTree from './FileTree.svelte'
+
+let target: HTMLElement
+let component: ReturnType<typeof mount> | undefined
+
+interface State {
+  entries: TreeEntry[]
+  selected: ReadonlySet<string>
+  mode: 'tree' | 'list'
+}
+
+/** Mounts a tree with bound props. `state` follows the component. */
+function setup(entries: TreeEntry[], extra: Record<string, unknown> = {}) {
+  const state: State = $state({ entries, selected: new Set<string>(), mode: 'tree' })
+  component = mount(FileTree, {
+    target,
+    props: {
+      get entries() {
+        return state.entries
+      },
+      get selected() {
+        return state.selected
+      },
+      set selected(value: ReadonlySet<string>) {
+        state.selected = value
+      },
+      get mode() {
+        return state.mode
+      },
+      set mode(value: 'tree' | 'list') {
+        state.mode = value
+      },
+      label: 'Changed files',
+      ...extra,
+    },
+  })
+  flushSync()
+  const tree = () => target.querySelector<HTMLElement>('[role="tree"], [role="listbox"]')!
+  const rows = () => [...target.querySelectorAll<HTMLElement>('[role="treeitem"], [role="option"]')]
+  const names = () => rows().map((r) => r.querySelector('.name')!.textContent!.trim())
+  return { state, tree, rows, names }
+}
+
+const press = (el: HTMLElement, key: string, init: KeyboardEventInit = {}) => {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+  flushSync()
+}
+
+const files: TreeEntry[] = [
+  { path: 'src/lib/a.ts', status: 'modified' },
+  { path: 'src/lib/b.ts', status: 'added' },
+  { path: 'src/main.ts', status: 'renamed', oldPath: 'src/index.ts' },
+  { path: 'README.md', status: 'deleted' },
+]
+
+beforeEach(() => {
+  // jsdom has no ResizeObserver, and `bind:clientHeight` needs one.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  target = document.body.appendChild(document.createElement('div'))
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  if (component) unmount(component)
+  component = undefined
+  target.remove()
+})
+
+describe('FileTree', () => {
+  it('is a labelled multi-select tree with levels and a status label on badges', () => {
+    const { tree, rows } = setup(files)
+    expect(tree().getAttribute('role')).toBe('tree')
+    expect(tree().getAttribute('aria-label')).toBe('Changed files')
+    expect(tree().getAttribute('aria-multiselectable')).toBe('true')
+    const [src, lib] = rows()
+    expect(src.getAttribute('aria-level')).toBe('1')
+    expect(src.getAttribute('aria-expanded')).toBe('true')
+    expect(lib.getAttribute('aria-level')).toBe('2')
+    expect(target.querySelector('[aria-label="modified"]')).not.toBeNull()
+    expect(target.querySelector('[aria-label="deleted"]')).not.toBeNull()
+  })
+
+  it('lists folders before files', () => {
+    const { names } = setup(files)
+    expect(names()).toEqual(['src', 'lib', 'a.ts', 'b.ts', 'main.ts ← src/index.ts', 'README.md'])
+  })
+
+  it('moves with the arrow keys and selects the focused row', () => {
+    const { tree, rows, state } = setup(files)
+    press(tree(), 'ArrowDown')
+    expect(tree().getAttribute('aria-activedescendant')).toBe(rows()[0].id)
+    press(tree(), 'ArrowDown')
+    press(tree(), 'ArrowDown')
+    expect(tree().getAttribute('aria-activedescendant')).toBe(rows()[2].id)
+    expect([...state.selected]).toEqual(['src/lib/a.ts'])
+    press(tree(), 'End')
+    expect([...state.selected]).toEqual(['README.md'])
+    press(tree(), 'Home')
+    // The first row is a folder: all its files are selected.
+    expect([...state.selected].sort()).toEqual(['src/lib/a.ts', 'src/lib/b.ts', 'src/main.ts'])
+  })
+
+  it('collapses with ArrowLeft, goes to the parent, expands with ArrowRight', () => {
+    const { tree, rows, names } = setup(files)
+    press(tree(), 'Home')
+    press(tree(), 'ArrowLeft') // collapse src
+    expect(names()).toEqual(['src', 'README.md'])
+    expect(rows()[0].getAttribute('aria-expanded')).toBe('false')
+    press(tree(), 'ArrowRight') // expand again
+    expect(names()).toHaveLength(6)
+    press(tree(), 'ArrowRight') // into the first child
+    expect(tree().getAttribute('aria-activedescendant')).toBe(rows()[1].id)
+    press(tree(), 'ArrowDown')
+    press(tree(), 'ArrowLeft') // a file: to the parent folder
+    expect(tree().getAttribute('aria-activedescendant')).toBe(rows()[1].id)
+  })
+
+  it('selects a range with Shift and toggles one row with Space', () => {
+    const { tree, state } = setup(files)
+    press(tree(), 'Home')
+    press(tree(), 'ArrowDown', { ctrlKey: true, metaKey: true }) // only moves
+    expect([...state.selected].sort()).toEqual(['src/lib/a.ts', 'src/lib/b.ts', 'src/main.ts'])
+    press(tree(), 'ArrowDown', { ctrlKey: true, metaKey: true })
+    press(tree(), ' ') // toggle a.ts: it leaves the selection
+    expect([...state.selected].sort()).toEqual(['src/lib/b.ts', 'src/main.ts'])
+    press(tree(), 'End', { shiftKey: true })
+    expect([...state.selected]).toContain('README.md')
+  })
+
+  it('opens a file with Enter and toggles a folder with Enter', () => {
+    const onopen = vi.fn()
+    const { tree, names } = setup(files, { onopen })
+    press(tree(), 'End')
+    press(tree(), 'Enter')
+    expect(onopen).toHaveBeenCalledOnce()
+    expect((onopen.mock.calls[0][0] as FileNode).id).toBe('README.md')
+    press(tree(), 'Home')
+    press(tree(), 'Enter')
+    expect(names()).toEqual(['src', 'README.md'])
+  })
+
+  it('selects all files with Ctrl or Cmd+A', () => {
+    const { tree, state } = setup(files)
+    press(tree(), 'Home')
+    press(tree(), 'a', { ctrlKey: true, metaKey: true })
+    expect(state.selected.size).toBe(4)
+  })
+
+  it('jumps to a row by its first letter', () => {
+    const { tree, rows } = setup(files)
+    press(tree(), 'Home')
+    press(tree(), 'r')
+    expect(tree().getAttribute('aria-activedescendant')).toBe(rows()[5].id)
+  })
+
+  it('switches to the list and back', () => {
+    const { names, state } = setup(files)
+    const list = target.querySelector<HTMLButtonElement>('button[title="List"]')!
+    list.click()
+    flushSync()
+    expect(state.mode).toBe('list')
+    expect(target.querySelector('[role="listbox"]')).not.toBeNull()
+    expect(names()).toEqual([
+      'README.md',
+      'src/lib/a.ts',
+      'src/lib/b.ts',
+      'src/main.ts ← src/index.ts',
+    ])
+    target.querySelector<HTMLButtonElement>('button[title="Tree"]')!.click()
+    flushSync()
+    expect(state.mode).toBe('tree')
+  })
+
+  it('drops selected files that are no longer in the tree', () => {
+    const { state } = setup(files)
+    state.selected = new Set(['README.md', 'gone.txt'])
+    flushSync()
+    expect([...state.selected]).toEqual(['README.md'])
+  })
+
+  it('renders only the visible rows of a large tree', () => {
+    const many = Array.from({ length: 5000 }, (_, i) => ({ path: `d${i % 10}/f${i}.ts` }))
+    const { rows } = setup(many)
+    expect(rows().length).toBeLessThan(60)
+    const spacer = target.querySelector<HTMLElement>('.spacer')!
+    expect(spacer.style.height).toBe(`${5010 * 24}px`)
+  })
+
+  it('shows a loading row, calls onexpand, and shows the children when they arrive', () => {
+    const onexpand = vi.fn()
+    const { tree, state, names } = setup(
+      [{ path: 'src', folder: true, loaded: false }, { path: 'a.txt' }],
+      { onexpand },
+    )
+    expect(target.querySelector('[role="status"], .note')).toBeNull()
+    expect(target.querySelector('button[title="List"]')).toBeNull() // no list with lazy folders
+    press(tree(), 'Home')
+    press(tree(), 'ArrowRight')
+    expect(onexpand).toHaveBeenCalledWith('src')
+    expect(target.querySelector('.note')?.textContent).toContain('Loading')
+    expect(target.querySelector('[role="treeitem"][aria-busy="true"]')).not.toBeNull()
+    state.entries = withChildren(state.entries, 'src', [{ path: 'src/x.ts', status: 'added' }])
+    flushSync()
+    expect(target.querySelector('.note')).toBeNull()
+    expect(names()).toEqual(['src', 'x.ts', 'a.txt'])
+  })
+
+  it('shows the full error of a failed load and loads again on Retry', () => {
+    const onexpand = vi.fn()
+    const message = 'fatal: bad object\nerror: could not read tree'
+    setup([{ path: 'src', folder: true, loaded: false, error: message }], { onexpand })
+    const tree = target.querySelector<HTMLElement>('[role="tree"]')!
+    press(tree, 'Home')
+    press(tree, 'ArrowRight')
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe(message)
+    target.querySelector<HTMLButtonElement>('.note button')!.click()
+    expect(onexpand).toHaveBeenLastCalledWith('src')
+  })
+
+  it('says so when there are no files', () => {
+    setup([], { empty: 'Nothing changed.' })
+    expect(target.textContent).toContain('Nothing changed.')
+  })
+})
