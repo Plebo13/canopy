@@ -631,6 +631,91 @@ mod tests {
         assert_eq!(blob.text.as_deref(), Some("latin\n"));
     }
 
+    #[tokio::test]
+    async fn folder_names_are_literal_pathspecs() {
+        let f = Fixture::with_commit().await;
+        let dirs = ["*", "[a]", ":(top)x", ":!x", "a b", "dir with\nnewline"];
+        let mut entries = Vec::new();
+        for dir in dirs {
+            entries.push(("100644", blob(&f, dir).await, format!("{dir}/in.txt")));
+        }
+        // Folders that a glob or pathspec magic could also match.
+        entries.push(("100644", blob(&f, "a").await, "a/in.txt".to_owned()));
+        entries.push(("100644", blob(&f, "x").await, "x/in.txt".to_owned()));
+        let refs: Vec<(&str, &str, &str)> = entries
+            .iter()
+            .map(|(m, o, p)| (*m, o.as_str(), p.as_str()))
+            .collect();
+        add_entries(&f, &refs).await;
+        let commit = commit_index(&f, "Odd folders").await;
+
+        for dir in dirs {
+            let listed = f
+                .cli()
+                .tree_list(&f.repo, &commit, &RepoPath::new(dir))
+                .await
+                .unwrap();
+            assert_eq!(names(&listed), ["in.txt"], "folder {dir:?}");
+            assert_eq!(listed[0].path, format!("{dir}/in.txt"));
+            let blob = f
+                .cli()
+                .file_at(&f.repo, &commit, &RepoPath::new(listed[0].path.clone()))
+                .await
+                .unwrap();
+            assert_eq!(blob.text.as_deref(), Some(dir));
+        }
+    }
+
+    #[tokio::test]
+    async fn text_that_is_not_utf8_is_binary_without_text() {
+        let f = Fixture::with_commit().await;
+        std::fs::write(f.repo.join("latin.txt"), b"caf\xe9\n").unwrap();
+        // A NUL byte after the first 8000 bytes does not make a file binary
+        // by itself; the bytes are not valid UTF-8 here, so the file is.
+        let commit = f.commit(&[], "Latin-1").await;
+        let blob = f
+            .cli()
+            .file_at(&f.repo, &commit, &RepoPath::new("latin.txt"))
+            .await
+            .unwrap();
+        assert!(blob.binary);
+        assert!(blob.text.is_none());
+        assert!(!blob.truncated);
+        assert_eq!(blob.size, 5);
+    }
+
+    #[tokio::test]
+    async fn a_large_binary_file_is_truncated_and_binary() {
+        let f = Fixture::with_commit().await;
+        let mut bytes = vec![b'x'; MAX_FILE_AT_BYTES + 10];
+        bytes[5] = 0;
+        std::fs::write(f.repo.join("big.bin"), &bytes).unwrap();
+        let commit = f.commit(&[], "Big binary").await;
+        let blob = f
+            .cli()
+            .file_at(&f.repo, &commit, &RepoPath::new("big.bin"))
+            .await
+            .unwrap();
+        assert!(blob.truncated);
+        assert!(blob.binary);
+        assert!(blob.text.is_none());
+        assert_eq!(blob.size, (MAX_FILE_AT_BYTES + 10) as u64);
+    }
+
+    #[tokio::test]
+    async fn an_empty_file_is_text() {
+        let f = Fixture::with_commit().await;
+        let commit = f.commit(&[("empty.txt", "")], "Empty").await;
+        let blob = f
+            .cli()
+            .file_at(&f.repo, &commit, &RepoPath::new("empty.txt"))
+            .await
+            .unwrap();
+        assert_eq!(blob.text.as_deref(), Some(""));
+        assert!(!blob.binary);
+        assert_eq!(blob.size, 0);
+    }
+
     #[test]
     fn parses_ls_tree_records() {
         let entry = parse_entry(b"100644 blob 0123abcd      12\tsrc/a b.txt").unwrap();
