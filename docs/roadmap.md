@@ -317,7 +317,7 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 The board holds 0.1.0 until this section is done (decision 9). The goal is a
 UI with the function of [Fork](https://git-fork.com), not a copy of it.
 
-- [ ] Design foundation: an icon set (SVG files from Lucide, no runtime
+- [x] Design foundation: an icon set (SVG files from Lucide, no runtime
       dependency), tokens for toolbars, rows, selection, status badges and
       8 lane colours, and a `Splitter` for panes that can be resized with
       the pointer and the arrow keys. The sizes are saved.
@@ -335,27 +335,30 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       status badges, tree/list toggle, keyboard navigation, multi-select.
       The Changes view and the Changes tab of the commit details use it.
 - [~] Commit details with the tabs Commit, Changes and File Tree. The header
-  shows a local avatar (initials, no network), the author, the short hash,
-  the date and the subject. The Commit tab shows the metadata and the
-  message. The Changes tab shows the file tree and the diff. The diff header
-  has icon buttons for inline, side by side, history and blame. The File Tree
-  tab follows in FT-2.
+  shows a local avatar (initials, no network), the author, the short
+  hash, the date and the subject. The Commit tab shows the metadata and
+  the message. The Changes tab shows the file tree and the diff. The diff
+  header has icon buttons for inline, side by side, history and blame.
+  The File Tree tab follows in FT-2.
 - [x] Changes view: Unstaged and Staged as trees, the diff on the right, the
       commit box below the diff.
-- [ ] Branch graph lanes (moved from phase 7): one lane per line of descent,
-      with merge and fork edges. An option shows all branches, not only
-      `HEAD`. The graph is computed page by page; Canopy never loads the full
-      history. The list gets the columns Subject, Author, Hash and Date.
+- [~] Branch graph lanes (moved from phase 7): one lane per line of descent,
+  with merge and fork edges. An option shows all branches, not only
+  `HEAD`. The graph is computed page by page; Canopy never loads the full
+  history. The list gets the columns Subject, Author, Hash and Date.
+  Done: the backend option (`log_open` with `scope: 'all'`). It does not
+  show the stash, notes, prefetch and other internal refs. To do: the
+  lanes and the columns (G-2).
 - [x] Merge banner: "Merging branch 'X' into 'Y'. Fix N conflicts and then
       continue." with Abort and Continue. Same for cherry-pick and revert.
 - [x] Conflict overview: for the selected file, one card per side with the
       branch, the change kind and the last commit. Take a whole side, open
       the merge editor, or open the external merge tool.
-- [ ] Interactive merge editor (decision 10): a modal with ours on the left,
+- [x] Interactive merge editor (decision 10): a modal with ours on the left,
       theirs on the right and the editable result below. Take left, right or
       both per conflict, previous and next conflict, line numbers, base as an
       option. It replaces the inline conflict editor of phase 5.
-- [ ] External merge tool (decision 11): `git mergetool --no-prompt -- <path>`
+- [x] External merge tool (decision 11): `git mergetool --no-prompt -- <path>`
       through the command layer, with the user's `merge.tool` setup.
 - [x] Syntax highlighting (decision 13) in diffs, file views and the merge
       editor, for a fixed set of languages. A setting turns it off.
@@ -459,6 +462,22 @@ No test reaches the internet: LFS tests use a local remote.
 - [ ] Check the shortcuts by hand in the built app on Windows and Linux. In
       particular, Ctrl+Tab can be taken by the OS or the web view. Cmd/Ctrl+Alt+Arrow
       switches tabs too.
+- [ ] Changes view: Delete discards the last file shown in the diff, not
+      the row that has the focus. The dialog still asks first and names the
+      file (CAN-82).
+- [ ] Changes view: Backspace on the Tree/List toggle or on a row button
+      opens the discard dialog (CAN-82).
+- [ ] Conflicts: the focus goes to the page body after you take a whole
+      side, and after Continue (CAN-82).
+- [ ] Commit details: the focus goes to the page body when the history
+      loads again (CAN-82).
+- [ ] Merge banner: a cherry-pick or revert of more than one commit, started
+      in a terminal, keeps the name of the first commit (CAN-82).
+- [ ] Commit details: the subject, the author and the message do not set
+      the text direction, so right-to-left text can show in the wrong
+      order (CAN-82).
+- [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
+      The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
       builds ran on these OSes.
 
@@ -494,6 +513,10 @@ No test reaches the internet: LFS tests use a local remote.
     packages only (`@codemirror/state`, `@codemirror/view`,
     `@codemirror/commands`). A plain text area cannot mark conflict blocks or
     keep them read-only.
+    Later (board, December 2026): the board accepts a bigger JS bundle.
+    With the merge editor, the start bundle is about 542 kB (240 kB
+    before). That is about 300 kB more, not the planned 150 kB. The syntax
+    languages load only when needed.
 11. **External merge tool: yes** (board, December 2026). Canopy runs
     `git mergetool` with the user's own tool setup. Canopy does not start a
     merge tool directly.
