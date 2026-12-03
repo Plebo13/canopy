@@ -130,6 +130,7 @@
       role="tabpanel"
       id={panelId('commit')}
       aria-labelledby={tabId('commit')}
+      tabindex="0"
       hidden={history.detailsTab !== 'commit'}
     >
       <dl>

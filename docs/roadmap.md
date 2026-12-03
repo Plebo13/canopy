@@ -331,9 +331,9 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       of the commit details can be resized.
 - [ ] Sidebar: branches in folders by `/`, icons per row kind, ahead and
       behind counts as `1↓ 2↑`.
-- [~] One file tree for the Changes view and the commit details: folders,
-  status badges, tree/list toggle, keyboard navigation, multi-select.
-  The Changes view and the Changes tab of the commit details use it.
+- [x] One file tree for the Changes view and the commit details: folders,
+      status badges, tree/list toggle, keyboard navigation, multi-select.
+      The Changes view and the Changes tab of the commit details use it.
 - [~] Commit details with the tabs Commit, Changes and File Tree. The header
   shows a local avatar (initials, no network), the author, the short hash,
   the date and the subject. The Commit tab shows the metadata and the
