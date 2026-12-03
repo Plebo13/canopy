@@ -1341,6 +1341,143 @@ mod tests {
         );
     }
 
+    // --- Extra cases from QA (CAN-70) ---
+
+    #[test]
+    fn unusual_file_names_stay_one_exact_argument() {
+        let (_dir, repo) = repo();
+        let mut names = vec!["a#b.txt", "ü ö ß 日本語.txt", " lead.txt", "q'uote.txt"];
+        // Windows cannot create a file name with a line break.
+        if cfg!(unix) {
+            names.push("line\nbreak.txt");
+        }
+        for &name in &names {
+            std::fs::write(repo.join(name), "x").unwrap();
+        }
+        let launcher = FakeLauncher::with(&[("code", "/usr/bin/code")]);
+        for &name in &names {
+            let action = plan(
+                &launcher,
+                Os::Linux,
+                &request(&repo, Target::Editor, Some(name), Some("code -r")),
+            )
+            .unwrap();
+            let Action::Spawn(launch) = action else {
+                panic!("expected a spawn");
+            };
+            assert_eq!(launch.args.len(), 2, "{name:?}");
+            assert_eq!(Path::new(&launch.args[1]), repo.join(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_sibling_folder_with_the_same_prefix_is_outside() {
+        let (dir, repo) = repo();
+        let evil = dir.path().join("repo-evil");
+        std::fs::create_dir(&evil).unwrap();
+        std::fs::write(evil.join("f.txt"), "x").unwrap();
+        assert!(matches!(
+            resolve(&repo, Some("../repo-evil/f.txt")),
+            Err(OpenError::OutsideRepository(_))
+        ));
+        assert!(matches!(
+            resolve(&repo, Some(evil.join("f.txt").to_str().unwrap())),
+            Err(OpenError::OutsideRepository(_))
+        ));
+    }
+
+    #[test]
+    fn the_repo_path_may_contain_dot_dot_segments() {
+        let (_dir, repo) = repo();
+        let indirect = repo.join("src").join("..");
+        let (root, item) = resolve(&indirect, Some("src/a b.txt")).unwrap();
+        assert_eq!(root, repo);
+        assert_eq!(item.unwrap(), repo.join("src").join("a b.txt"));
+    }
+
+    #[test]
+    fn a_command_with_trailing_line_breaks_is_trimmed() {
+        let (_dir, repo) = repo();
+        let launcher = FakeLauncher::with(&[("code", "/usr/bin/code")]);
+        let action = plan(
+            &launcher,
+            Os::Linux,
+            &request(&repo, Target::Editor, None, Some("code -n\r\n")),
+        )
+        .unwrap();
+        let Action::Spawn(launch) = action else {
+            panic!("expected a spawn");
+        };
+        assert_eq!(launch.args[0], "-n");
+        // A line break inside a command is no separator and no shell syntax.
+        assert_eq!(split_command("a\nb c").unwrap(), ["a\nb", "c"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_program_in_the_repo_is_a_program_in_the_repo() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, repo) = repo();
+        let tool = repo.join("tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let link = dir.path().join("my-editor");
+        std::os::unix::fs::symlink(&tool, &link).unwrap();
+        let launcher = FakeLauncher::default();
+        assert_eq!(
+            resolve_program(&launcher, &repo, link.to_str().unwrap()),
+            Err(OpenError::ProgramInRepository(
+                link.to_str().unwrap().into()
+            ))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_default_program_follows_a_link_to_a_script() {
+        let (_dir, repo) = repo();
+        std::fs::write(repo.join("run.sh"), "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(repo.join("run.sh"), repo.join("readme.txt")).unwrap();
+        std::fs::write(repo.join("notes.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(repo.join("notes.txt"), repo.join("harmless.sh")).unwrap();
+        let launcher = FakeLauncher::default();
+        let plan_for = |path| {
+            plan(
+                &launcher,
+                Os::Linux,
+                &request(&repo, Target::DefaultApp, Some(path), None),
+            )
+        };
+        // The name `readme.txt` does not hide the script behind it.
+        assert!(matches!(
+            plan_for("readme.txt"),
+            Err(OpenError::Executable(_))
+        ));
+        // A link named `.sh` to a text file opens the text file.
+        assert_eq!(
+            plan_for("harmless.sh"),
+            Ok(Action::OpenDefault(repo.join("notes.txt")))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_terminal_uses_the_target_folder_of_a_link_inside_the_repo() {
+        let (_dir, repo) = repo();
+        std::os::unix::fs::symlink(repo.join("src"), repo.join("src-link")).unwrap();
+        let launcher = FakeLauncher::with(&[("xterm", "/usr/bin/xterm")]);
+        let action = plan(
+            &launcher,
+            Os::Linux,
+            &request(&repo, Target::Terminal, Some("src-link"), None),
+        )
+        .unwrap();
+        let Action::Spawn(launch) = action else {
+            panic!("expected a spawn");
+        };
+        assert_eq!(launch.cwd, repo.join("src"));
+    }
+
     // --- Command log ---
 
     #[test]
