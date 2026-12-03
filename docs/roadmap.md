@@ -487,6 +487,9 @@ No test reaches the internet: LFS tests use a local remote.
 - [ ] File tree at a commit: a folder with a missing blob does not list. In a
       partial clone, the list can fetch blobs from the remote only to get the
       sizes (CAN-84).
+- [ ] Open in, macOS: when the repo folder has a program name (for example
+      `Tool.app`), "File manager" starts that folder as a program. It must
+      show the folder. The fix is in CAN-80, but it is not in `main` yet.
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
       The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
