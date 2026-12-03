@@ -106,12 +106,12 @@ describe('CommitDetailsPane header', () => {
 })
 
 describe('CommitDetailsPane tabs', () => {
-  it('has a tablist with the tabs Commit and Changes, each linked to its panel', () => {
+  it('has a tablist with the tabs Commit, Changes and File Tree, each linked to its panel', () => {
     setup()
     expect(target.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(
       'Commit details',
     )
-    expect(tabs().map((t) => t.textContent?.trim())).toEqual(['Commit', 'Changes'])
+    expect(tabs().map((t) => t.textContent?.trim())).toEqual(['Commit', 'Changes', 'File Tree'])
     for (const tab of tabs()) {
       const owned = document.getElementById(tab.getAttribute('aria-controls')!)
       expect(owned?.getAttribute('role')).toBe('tabpanel')
@@ -122,8 +122,8 @@ describe('CommitDetailsPane tabs', () => {
   it('selects one tab, and only that tab is in the tab order', () => {
     const history = setup()
     expect(history.detailsTab).toBe('changes')
-    expect(tabs().map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true'])
-    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0])
+    expect(tabs().map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1])
     expect(panel('changes').hidden).toBe(false)
     expect(panel('commit').hidden).toBe(true)
   })
@@ -137,12 +137,12 @@ describe('CommitDetailsPane tabs', () => {
     expect(panel('changes').hidden).toBe(true)
 
     press(tabs()[0], 'ArrowLeft') // wraps to the last tab
-    expect(history.detailsTab).toBe('changes')
-    press(tabs()[1], 'Home')
+    expect(history.detailsTab).toBe('tree')
+    press(tabs()[2], 'Home')
     expect(history.detailsTab).toBe('commit')
     press(tabs()[0], 'End')
-    expect(history.detailsTab).toBe('changes')
-    press(tabs()[1], 'ArrowRight') // wraps to the first tab
+    expect(history.detailsTab).toBe('tree')
+    press(tabs()[2], 'ArrowRight') // wraps to the first tab
     expect(history.detailsTab).toBe('commit')
   })
 
@@ -257,5 +257,208 @@ describe('Changes tab', () => {
     flushSync()
     expect(panel('changes').textContent).toContain('Loading…')
     expect(panel('changes').querySelector('[role="tree"]')).toBeNull()
+  })
+})
+
+describe('File Tree tab', () => {
+  const entry = (path: string, kind: 'file' | 'folder', size: number | null = 5) => ({
+    name: path.split('/').pop(),
+    path,
+    kind,
+    size,
+  })
+
+  /** Commit 1 and 2 have `src/a.ts` and `logo.png` (binary). Commit 2 lacks `README.md`. */
+  function mockTree() {
+    const calls: string[] = []
+    mockIPC((cmd, args) => {
+      const a = args as { commit: string; dir: string; path: string }
+      if (cmd === 'tree_list') {
+        calls.push(`tree_list ${a.commit.slice(-1)} ${a.dir}`)
+        if (a.dir === '') {
+          return [
+            entry('src', 'folder', null),
+            entry('logo.png', 'file', 2048),
+            ...(a.commit === hash(1) ? [entry('README.md', 'file')] : []),
+          ]
+        }
+        if (a.dir === 'src') return [entry('src/a.ts', 'file')]
+        return []
+      }
+      if (cmd === 'file_at') {
+        calls.push(`file_at ${a.commit.slice(-1)} ${a.path}`)
+        if (a.path === 'logo.png') return { text: null, binary: true, size: 2048, truncated: false }
+        return {
+          text: `const n = ${a.commit.slice(-1)}\r\nexport {}\n`,
+          binary: false,
+          size: 30,
+          truncated: false,
+        }
+      }
+      return null
+    })
+    return calls
+  }
+
+  const rows = () => [...panel('tree').querySelectorAll<HTMLElement>('[role="treeitem"]')]
+  const rowNames = () => rows().map((r) => r.querySelector('.name')!.textContent!.trim())
+  const rowOf = (name: string) =>
+    rows().find((r) => r.querySelector('.name')!.textContent!.trim() === name)!
+  const flush = async (check: () => void) =>
+    vi.waitFor(() => {
+      flushSync()
+      check()
+    })
+  const showTab = () => {
+    tabs()[2].click()
+    flushSync()
+  }
+
+  it('does not call Git until the tab is shown, then lists the top folder', async () => {
+    const calls = mockTree()
+    setup()
+    flushSync()
+    expect(calls).toEqual([])
+
+    showTab()
+    await flush(() => expect(rowNames()).toEqual(['src', 'logo.png', 'README.md']))
+    expect(calls).toEqual([`tree_list 1 `])
+    expect(panel('tree').querySelector('[role="tree"]')?.getAttribute('aria-label')).toBe(
+      `Files of ${hash(1).slice(0, 7)}`,
+    )
+    expect(panel('tree').textContent).toContain('Select a file to see its content.')
+  })
+
+  it('opens a folder with the keyboard and loads it then', async () => {
+    const calls = mockTree()
+    setup()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+
+    const tree = panel('tree').querySelector<HTMLElement>('[role="tree"]')!
+    tree.focus()
+    flushSync()
+    press(tree, 'ArrowRight')
+    await flush(() => expect(rowNames()).toEqual(['src', 'a.ts', 'logo.png', 'README.md']))
+    expect(calls).toContain('tree_list 1 src')
+  })
+
+  it('shows the file with line numbers, without the CR of a CRLF line', async () => {
+    mockTree()
+    setup()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+    rowOf('README.md').click()
+    await flush(() => expect(panel('tree').querySelector('.code')).not.toBeNull())
+
+    const lines = [...panel('tree').querySelectorAll('.code .row')].map((r) => text(r).trim())
+    expect(lines).toEqual(['1 const n = 1', '2 export {}'])
+    expect(panel('tree').querySelector('.code')?.getAttribute('aria-label')).toBe(
+      'Content of README.md',
+    )
+  })
+
+  it('moves with the arrow keys and shows each file', async () => {
+    const calls = mockTree()
+    setup()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+
+    const tree = panel('tree').querySelector<HTMLElement>('[role="tree"]')!
+    tree.focus()
+    flushSync()
+    press(tree, 'ArrowDown') // logo.png
+    await flush(() => expect(calls).toContain('file_at 1 logo.png'))
+    expect(rowOf('logo.png').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('shows the size only for a binary file', async () => {
+    mockTree()
+    setup()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+    rowOf('logo.png').click()
+    await flush(() => expect(panel('tree').textContent).toContain('Binary file (2.0 KB)'))
+    expect(panel('tree').querySelector('.code')).toBeNull()
+  })
+
+  it('has the buttons Copy path, History and Blame', async () => {
+    mockTree()
+    const onhistory = vi.fn()
+    const onblame = vi.fn()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const history = new History('/repo')
+    history.commits = [commit(1, 2), commit(2)]
+    history.select(0)
+    history.details = details(1, ['src/a.ts'])
+    component = mount(CommitDetailsPane, { target, props: { history, onhistory, onblame } })
+    flushSync()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+    rowOf('README.md').click()
+    await flush(() => expect(panel('tree').querySelector('.blob header')).not.toBeNull())
+
+    const buttons = [...panel('tree').querySelectorAll<HTMLButtonElement>('.blob header button')]
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Copy the path README.md',
+      'Show the history of README.md',
+      'Show the blame of README.md at this commit',
+    ])
+    buttons[0].click()
+    buttons[1].click()
+    buttons[2].click()
+    expect(writeText).toHaveBeenCalledWith('README.md')
+    expect(onhistory).toHaveBeenCalledWith('README.md')
+    expect(onblame).toHaveBeenCalledWith('README.md')
+  })
+
+  it('keeps the open folder and the selected file for the next commit', async () => {
+    const calls = mockTree()
+    const history = setup()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+    const tree = panel('tree').querySelector<HTMLElement>('[role="tree"]')!
+    tree.focus()
+    flushSync()
+    press(tree, 'ArrowRight') // opens src
+    await flush(() => expect(rowNames()).toContain('a.ts'))
+    rowOf('a.ts').click()
+    await flush(() => expect(calls).toContain('file_at 1 src/a.ts'))
+
+    history.selectHash(hash(2))
+    history.details = details(2, ['src/a.ts'])
+    await flush(() => expect(calls).toContain('file_at 2 src/a.ts'))
+    expect(rowNames()).toEqual(['src', 'a.ts', 'logo.png'])
+    expect(rowOf('a.ts').getAttribute('aria-selected')).toBe('true')
+    expect(panel('tree').querySelector('.code .row')?.textContent).toContain('const n = 2')
+  })
+
+  it('says so when the selected file is not in the next commit', async () => {
+    mockTree()
+    const history = setup()
+    showTab()
+    await flush(() => expect(rows()).toHaveLength(3))
+    rowOf('README.md').click()
+    await flush(() => expect(panel('tree').querySelector('.code')).not.toBeNull())
+
+    history.selectHash(hash(2))
+    history.details = details(2, [])
+    await flush(() => expect(panel('tree').textContent).toContain('does not exist in this commit'))
+    expect(panel('tree').querySelector('.code')).toBeNull()
+  })
+
+  it('shows the full error when the top folder fails', async () => {
+    mockIPC((cmd) => {
+      if (cmd === 'tree_list') throw new Error('fatal: bad object\nline two')
+      return null
+    })
+    setup()
+    showTab()
+    await flush(() =>
+      expect(panel('tree').querySelector('[role="alert"]')?.textContent).toContain(
+        'fatal: bad object\nline two',
+      ),
+    )
   })
 })
