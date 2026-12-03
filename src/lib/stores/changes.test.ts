@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildTree, flattenTree, selectRows } from '../fileTree'
 import type { HeadInfo, Status } from '../api/worktree'
 import { Changes } from './changes.svelte'
 import { confirm } from './confirm.svelte'
@@ -138,5 +139,96 @@ describe('Changes prepared message', () => {
     head = { ...head, merging: false, sequence: null, sequenceMessage: null }
     await changes.refresh()
     expect(changes.subject).toBe('')
+  })
+})
+
+describe('Changes folder selection', () => {
+  const entry = (
+    path: string,
+    unstaged: 'modified' | 'unmodified',
+    staged: 'modified' | 'unmodified',
+  ) => ({
+    kind: { type: 'ordinary' as const },
+    path,
+    origPath: null,
+    staged,
+    unstaged,
+    submodule: false,
+  })
+  const tree: Status = {
+    branch: status.branch,
+    entries: [
+      entry('src/a.ts', 'modified', 'unmodified'),
+      entry('src/lib/b.ts', 'modified', 'unmodified'),
+      entry('README.md', 'modified', 'unmodified'),
+      entry('docs/c.md', 'unmodified', 'modified'),
+    ],
+    truncated: false,
+  }
+
+  function treeBackend() {
+    const calls: { cmd: string; args: unknown }[] = []
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args })
+      if (cmd === 'status') return tree
+      if (cmd === 'head_info') return { message: null, pushedTo: [], merging: false }
+      if (cmd === 'worktree_diff') return { binary: false, hunks: [], truncated: false }
+      return null
+    })
+    return calls
+  }
+
+  /** What the file tree does when the user selects the row of a folder. */
+  function selectFolder(changes: Changes, area: 'unstaged' | 'staged', folder: string) {
+    const entries = changes.lists[area].map((i) => ({ path: i.entry.path }))
+    const rows = flattenTree(buildTree(entries), () => true)
+    const index = rows.findIndex((r) => r.kind === 'folder' && r.node.path === folder)
+    changes.setSelection(area, selectRows(rows, new Set(), index, 'single', index))
+  }
+
+  it('stages all files of a selected folder', async () => {
+    const calls = treeBackend()
+    const c = new Changes('/repo')
+    await c.refresh()
+    selectFolder(c, 'unstaged', 'src')
+    expect(c.selectedIn('unstaged').map((i) => i.entry.path)).toEqual(['src/a.ts', 'src/lib/b.ts'])
+    await c.stage(c.selectedIn('unstaged'))
+    const stage = calls.find((x) => x.cmd === 'stage_paths')!.args as { paths: { path: string }[] }
+    expect(stage.paths.map((p) => p.path)).toEqual(['src/a.ts', 'src/lib/b.ts'])
+  })
+
+  it('unstages all files of a selected folder in the staged list', async () => {
+    const calls = treeBackend()
+    const c = new Changes('/repo')
+    await c.refresh()
+    selectFolder(c, 'staged', 'docs')
+    await c.unstage(c.selectedIn('staged'))
+    const unstage = calls.find((x) => x.cmd === 'unstage_paths')!.args as {
+      paths: { path: string }[]
+    }
+    expect(unstage.paths.map((p) => p.path)).toEqual(['docs/c.md'])
+  })
+
+  it('clears the other list and ignores unknown paths when the selection changes', async () => {
+    treeBackend()
+    const c = new Changes('/repo')
+    await c.refresh()
+    c.setSelection('unstaged', ['README.md'])
+    c.setSelection('staged', ['docs/c.md', 'missing.txt'])
+    expect(c.selectedIn('unstaged')).toEqual([])
+    expect(c.selectedIdsIn('staged')).toEqual(new Set(['docs/c.md']))
+  })
+
+  it('focusing a file shows its diff and keeps the selection', async () => {
+    const calls = treeBackend()
+    const c = new Changes('/repo')
+    await c.refresh()
+    c.setSelection('unstaged', ['src/a.ts', 'README.md'])
+    c.focusFile('unstaged', 'README.md')
+    expect(c.focused?.entry.path).toBe('README.md')
+    expect(c.selectedIdsIn('unstaged')).toEqual(new Set(['src/a.ts', 'README.md']))
+    await vi.waitFor(() => expect(calls.filter((x) => x.cmd === 'worktree_diff').length).toBe(1))
+    c.focusFile('unstaged', 'nope.txt')
+    expect(c.focused?.entry.path).toBe('README.md')
   })
 })

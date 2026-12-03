@@ -26,7 +26,11 @@ Canopy can do these things now:
 - Show the commit history of the current branch, with branches and tags.
 - Show the message, author, parents and changed files of a commit.
 - Show the diff of a changed file, inline or side by side.
-- Stage and unstage files, hunks and single lines. Discard changes.
+- Show the changes as two file trees, Unstaged and Staged, with the diff on
+  the right and the commit box below the diff. Switch each tree to a list.
+  Select a folder to stage or unstage all files in it. Drag the borders of
+  the trees to resize them.
+- Stage and unstage files, folders, hunks and single lines. Discard changes.
 - Commit and amend. Hooks and commit signing work as in the terminal.
 - Show local branches, remote branches and tags in the sidebar. Local
   branches show how many commits they are ahead of or behind their upstream.
