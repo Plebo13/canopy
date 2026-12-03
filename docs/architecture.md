@@ -120,6 +120,8 @@ starts `git`:
 - Credentials in URLs are masked before the record leaves the Git layer
   (`mask_secrets`). For `http` and `https`, a user name without a password is
   masked too, because tokens are often given as the user name.
+- "Open in" also reports each program that it starts (see "Open in"). These
+  records have a `program` field. Git records do not have it.
 - The app sends each record as the Tauri event `git-command`. The frontend
   keeps the last 1000 records in memory. Nothing is written to disk.
 - The pane opens with Cmd/Ctrl+Shift+L or the button in the status bar.
@@ -705,6 +707,113 @@ Lezer parsers that CodeMirror 6 uses (`@codemirror/language`,
 - When stderr is empty, a failed command shows stdout (for example
   "nothing to commit" from `git revert --continue`).
 
+### Open in
+
+`open_in(repo, target, path, command)` opens the repository or a file in
+another program (`src-tauri/src/open.rs`). The scope rule in `AGENTS.md`
+applies: Canopy starts only programs that the user or the OS chose, never
+through a shell, and each start shows in the command log.
+
+| Target        | Without `path`              | With `path`                                |
+| ------------- | --------------------------- | ------------------------------------------ |
+| `fileManager` | Opens the repo folder       | Selects the file                           |
+| `terminal`    | Terminal in the repo folder | Terminal in the folder of the file         |
+| `editor`      | `<command> <repo>`          | `<command> <file>`                         |
+| `defaultApp`  | Opens the repo folder       | Opens the file with the OS default program |
+
+- File manager and default program use the Rust functions of
+  `tauri-plugin-opener` (`reveal_item_in_dir`, `open_path`). The plugin is
+  not registered and the capabilities give no `opener` permission, so the
+  web view cannot open paths or URLs itself. On Linux, "select the file"
+  uses `org.freedesktop.FileManager1`. If that fails (for example in the
+  Flatpak), it opens the folder through the OpenURI portal.
+- The default program does not open files that the OS would run. The UI
+  shows an error that tells the user to use the file manager. Canopy refuses:
+  - Files of a type in `EXECUTABLE_TYPES` (any case): programs, scripts,
+    installers and links. For example Windows `.exe`, `.bat`, `.ps1`,
+    `.py`, `.msh`, `.library-ms`; macOS `.app`, `.command`, `.prefPane`,
+    `.kext`; Linux `.desktop`, `.sh`.
+  - On Windows, also each type in `PATHEXT`.
+  - On macOS and Linux, a file with any execute bit, whatever its name.
+    Git keeps this bit (mode 100755), so a cloned repository can set it,
+    and macOS runs such a file in Terminal when it opens it.
+- `command` is the user's setting from the frontend: the editor command
+  (required for `editor`) or the terminal command (optional for
+  `terminal`). It is ignored for the other targets. The backend does not
+  store it.
+
+Paths:
+
+- `repo` and `path` are made canonical (symbolic links and `..` resolved).
+  `repo` must contain `.git` (a folder, or a file for a linked worktree).
+  `path` is relative to `repo` and must exist and be inside it after this.
+  So `..` and symbolic links out of the repository are refused.
+- The program gets the canonical, absolute path as one argument. An
+  absolute path never starts with `-`; a second check refuses an argument
+  that does.
+
+Commands from a setting:
+
+- The command is split once into program and arguments
+  (`split_command`). Spaces and tabs separate arguments. `'...'` and
+  `"..."` keep spaces in one argument. There is no escape character, so
+  Windows paths with `\` work. Nothing else is special: no variables,
+  globs, `;` or pipes.
+- The program must be a name or an absolute path. A relative path (`./x`,
+  `bin/x`) is refused, because it would be found in the repository. A name
+  is searched only in the absolute folders of `PATH`, so `.` in `PATH`
+  cannot find a program in the repository. On Windows the extensions of
+  `PATHEXT` are tried (for example `code.cmd`). A program inside the
+  repository is refused.
+- The editor gets the path as the last argument. A terminal command gets no
+  extra argument: it runs in the folder. For terminals that need the folder
+  as an argument, the user can write `.`, for example
+  `wezterm start --cwd .`.
+
+Default terminals:
+
+- macOS: `/usr/bin/open -a Terminal <dir>`.
+- Windows: `wt -d <dir>`. If `wt` is not found, or the folder contains `;`
+  (which `wt` reads as its own separator), `cmd` in the folder, in a new
+  console window.
+- Linux: the first found of `x-terminal-emulator`, `gnome-terminal`,
+  `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`, in the folder.
+
+Processes:
+
+- Programs start without a shell, with stdin, stdout and stderr closed. On
+  macOS and Linux they get their own process group. On Windows, terminals
+  get a new console window and other programs get none (so `code.cmd` does
+  not show a console). Canopy waits for the process in a background thread,
+  so no zombie stays, but it never stops the process.
+- The tests use a fake `Launcher`. No test starts a terminal or an editor.
+
+Flatpak:
+
+- Terminal and editor run on the host as
+  `flatpak-spawn --host --directory=<dir> <program> <args>`, without
+  `--watch-bus`, so the program keeps running when Canopy exits.
+- A name in a command goes to the host unchanged. The host finds it in its
+  `PATH`. Canopy cannot see the host folders, so it does not check the name.
+- To find a default terminal, Canopy runs
+  `flatpak-spawn --host test -x /usr/bin/<name>` for each name in the list.
+  These checks show in the command log too.
+- File manager and default program use the portals from the sandbox.
+
+Command log:
+
+- Each start is one record with `program`, `cwd` and `args`, after the same
+  masking as Git records. `ok` means that the program started; Canopy does
+  not wait for it to end. A program that cannot start is `notStarted`, with
+  the reason in `stderr`.
+- File manager and default program are OS calls, not processes. The log
+  shows them as `reveal <path>` and `open <path>`.
+- In the Flatpak, the log shows the host program, not `flatpak-spawn`.
+
+Limit: the backend cannot check that `command` really comes from the
+user's setting. A changed web view could ask for any program on the
+user's system. It cannot run a program from the repository or use a shell.
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a
@@ -724,6 +833,7 @@ src-tauri/
   src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)
   src/commands/   Tauri command handlers (thin)
   src/state.rs    State shared by the commands
+  src/open.rs     "Open in": path check, command splitting, program starts
   capabilities/   Tauri permission sets
 src/
   lib/api/        Typed wrappers around `invoke`

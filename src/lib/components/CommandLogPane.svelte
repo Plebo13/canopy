@@ -15,7 +15,7 @@
 
   async function copy(entry: CommandRecord) {
     try {
-      await navigator.clipboard.writeText(commandLine(entry.args))
+      await navigator.clipboard.writeText(commandLine(entry.args, entry.program))
       copied = entry.id
       setTimeout(() => {
         if (copied === entry.id) copied = null
@@ -52,7 +52,7 @@
             <span class="repo" title={entry.cwd ?? ''}>
               {entry.cwd ? folderName(entry.cwd) : '–'}
             </span>
-            <code class="cmd">{commandLine(entry.args)}</code>
+            <code class="cmd">{commandLine(entry.args, entry.program)}</code>
             <span class="outcome">
               {outcomeLabel[entry.outcome]}{entry.exitCode !== null && entry.outcome === 'failed'
                 ? ` (${entry.exitCode})`

@@ -19,6 +19,13 @@ describe('commandLine', () => {
   it('prefixes git', () => {
     expect(commandLine(['commit', '-m', 'Fix bug'])).toBe("git commit -m 'Fix bug'")
   })
+
+  it('uses the program of a non-Git entry', () => {
+    expect(commandLine(['-a', 'Terminal', '/a b'], '/usr/bin/open')).toBe(
+      "/usr/bin/open -a Terminal '/a b'",
+    )
+    expect(commandLine(['x'], 'C:\\Program Files\\ed.exe')).toBe("'C:\\Program Files\\ed.exe' x")
+  })
 })
 
 describe('prependCapped', () => {
