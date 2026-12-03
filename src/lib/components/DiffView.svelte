@@ -6,6 +6,7 @@
   import { FileLanguage } from '../stores/language.svelte'
   import { settings } from '../stores/settings.svelte'
   import HighlightedText from './HighlightedText.svelte'
+  import Icon from './Icon.svelte'
 
   let {
     file,
@@ -44,23 +45,47 @@
         {#if file.oldPath}<span class="muted">{file.oldPath} → </span>{/if}{file.path}
       </span>
       {#if onhistory}
-        <button class="file-action" onclick={() => onhistory(file.path)}>History</button>
+        <button
+          type="button"
+          class="icon-button"
+          aria-label="Show the history of {file.path}"
+          title="History"
+          onclick={() => onhistory(file.path)}
+        >
+          <Icon name="history" size={14} />
+        </button>
       {/if}
       {#if onblame && file.kind !== 'deleted'}
-        <button class="file-action" onclick={() => onblame(file.path)}>Blame</button>
+        <button
+          type="button"
+          class="icon-button"
+          aria-label="Show the blame of {file.path}"
+          title="Blame"
+          onclick={() => onblame(file.path)}
+        >
+          <Icon name="user-search" size={14} />
+        </button>
       {/if}
       <div class="mode" role="group" aria-label="Diff layout">
         <button
+          type="button"
+          class="icon-button"
+          aria-label="Inline"
+          title="Inline"
           aria-pressed={settings.diffMode === 'inline'}
           onclick={() => (settings.diffMode = 'inline')}
         >
-          Inline
+          <Icon name="rows-2" size={14} />
         </button>
         <button
+          type="button"
+          class="icon-button"
+          aria-label="Side by side"
+          title="Side by side"
           aria-pressed={settings.diffMode === 'split'}
           onclick={() => (settings.diffMode = 'split')}
         >
-          Side by side
+          <Icon name="columns-2" size={14} />
         </button>
       </div>
     </header>
@@ -135,15 +160,27 @@
 </section>
 
 <style>
-  .file-action {
-    padding: 1px var(--space-2);
-    font: inherit;
-    font-size: var(--font-size-sm);
+  .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 var(--space-1);
     color: inherit;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: 6px;
     cursor: pointer;
+  }
+
+  .icon-button:hover {
+    background: var(--color-hover);
+  }
+
+  .icon-button:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 1px;
   }
 
   .diff-view {
@@ -175,25 +212,16 @@
     display: flex;
   }
 
-  .mode button {
-    padding: 1px var(--space-2);
-    font: inherit;
-    color: inherit;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    cursor: pointer;
-  }
-
-  .mode button:first-child {
+  .mode .icon-button:first-child {
     border-radius: 6px 0 0 6px;
   }
 
-  .mode button:last-child {
+  .mode .icon-button:last-child {
     border-left: 0;
     border-radius: 0 6px 6px 0;
   }
 
-  .mode button[aria-pressed='true'] {
+  .mode .icon-button[aria-pressed='true'] {
     color: var(--color-bg);
     background: var(--color-text-muted);
   }

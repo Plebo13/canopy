@@ -16,6 +16,9 @@ const DIFF_CACHE_SIZE = 30
 /** Wait this long after the selection changes before loading details. */
 const DETAILS_DELAY_MS = 60
 
+/** The tabs of the commit details. Add `fileTree` here when the File Tree tab exists. */
+export type DetailsTab = 'commit' | 'changes'
+
 /** The history of one repository, loaded page by page. One per open tab. */
 export class History {
   commits = $state.raw<Commit[]>([])
@@ -26,6 +29,9 @@ export class History {
   selected = $state(-1)
   details = $state.raw<CommitDetails | null>(null)
   detailsError = $state<string | null>(null)
+
+  /** The tab of the details pane. Kept when another commit is selected. */
+  detailsTab = $state<DetailsTab>('changes')
 
   /** Path of the file whose diff is shown. Kept when another commit is selected. */
   selectedPath = $state<string | null>(null)

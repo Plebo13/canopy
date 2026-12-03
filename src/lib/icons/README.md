@@ -23,4 +23,5 @@ Rules:
 | Status: conflicted | `triangle-alert`                                                                                                                   |
 | Status: untracked  | `file-question`                                                                                                                    |
 | Commit and merge   | `git-commit-horizontal`, `git-merge`                                                                                               |
+| Diff header        | `rows-2` (inline), `columns-2` (side by side), `history`, `user-search` (blame)                                                    |
 | Other              | `terminal`, `external-link`, `arrow-left` (previous), `arrow-right` (next), `check`, `x`, `search`, `circle-alert`                 |

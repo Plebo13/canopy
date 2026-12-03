@@ -327,14 +327,19 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       opens a menu to check out another local branch. The toolbar has a slot
       for the "Open in" menu (see the "Open in" item below).
       "Local Changes" and "All Commits" in the sidebar replace the
-      History/Changes switch. The sidebar, the commit list and the details
-      pane can be resized.
+      History/Changes switch. The sidebar, the commit list and the file tree
+      of the commit details can be resized.
 - [ ] Sidebar: branches in folders by `/`, icons per row kind, ahead and
       behind counts as `1↓ 2↑`.
 - [~] One file tree for the Changes view and the commit details: folders,
   status badges, tree/list toggle, keyboard navigation, multi-select.
-  The Changes view uses it. The commit details do not use it yet.
-- [ ] Commit details with the tabs Commit, Changes and File Tree.
+  The Changes view and the Changes tab of the commit details use it.
+- [~] Commit details with the tabs Commit, Changes and File Tree. The header
+  shows a local avatar (initials, no network), the author, the short hash,
+  the date and the subject. The Commit tab shows the metadata and the
+  message. The Changes tab shows the file tree and the diff. The diff header
+  has icon buttons for inline, side by side, history and blame. The File Tree
+  tab follows in FT-2.
 - [x] Changes view: Unstaged and Staged as trees, the diff on the right, the
       commit box below the diff.
 - [ ] Branch graph lanes (moved from phase 7): one lane per line of descent,
