@@ -17,7 +17,6 @@
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import CommitDetailsPane from './CommitDetailsPane.svelte'
   import CommitList from './CommitList.svelte'
-  import DiffView from './DiffView.svelte'
   import FileView from './FileView.svelte'
   import GitSetupDialog from './GitSetupDialog.svelte'
   import Sidebar from './Sidebar.svelte'
@@ -211,7 +210,6 @@
   // Pane sizes. `Splitter` loads and saves them.
   let sidebarWidth = $state(240)
   let listHeight = $state(300)
-  let detailsWidth = $state(320)
   const changeCount = $derived(changes.lists.unstaged.length + changes.lists.staged.length)
   let toolbar: Toolbar | undefined = $state()
   let setup: GitSetupDialog | undefined = $state()
@@ -414,27 +412,13 @@
               storageKey="history-list"
               label="Resize the commit list"
             />
-            <div class="pane">
-              <div class="details" style:width="{detailsWidth}px">
-                <CommitDetailsPane {history} />
-              </div>
-              <Splitter
-                bind:size={detailsWidth}
-                min={220}
-                max={640}
-                storageKey="history-details"
-                label="Resize the commit details"
+            <div class="details">
+              <CommitDetailsPane
+                {history}
+                onhistory={(path) => nav.openFile(path, 'history', null)}
+                onblame={(path) =>
+                  nav.openFile(path, 'blame', history.selectedCommit?.hash ?? null)}
               />
-              <div class="diff">
-                <DiffView
-                  file={history.selectedFile}
-                  diff={history.diff}
-                  error={history.diffError}
-                  onhistory={(path) => nav.openFile(path, 'history', null)}
-                  onblame={(path) =>
-                    nav.openFile(path, 'blame', history.selectedCommit?.hash ?? null)}
-                />
-              </div>
             </div>
           </div>
         {/if}
@@ -547,19 +531,7 @@
     max-height: calc(100% - 120px);
   }
 
-  .pane {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-  }
-
   .details {
-    flex: none;
-    min-height: 0;
-    max-width: calc(100% - 200px);
-  }
-
-  .diff {
     flex: 1;
     min-height: 0;
     min-width: 0;

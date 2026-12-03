@@ -110,3 +110,59 @@ describe('DiffView syntax highlighting', () => {
     expect(target.querySelector('.split-row')?.textContent).toContain('fn main() {')
   })
 })
+
+describe('DiffView header', () => {
+  const button = (label: string) =>
+    target.querySelector<HTMLButtonElement>(`header button[aria-label^="${label}"]`)
+
+  function mountWith(extra: Record<string, unknown>, kind: 'modified' | 'deleted' = 'modified') {
+    component = mount(DiffView, {
+      target,
+      props: { file: { kind, path: 'a.txt', oldPath: null }, diff, error: null, ...extra },
+    })
+    flushSync()
+  }
+
+  it('has icon buttons with names for the layout, history and blame', () => {
+    mountWith({ onhistory: () => {}, onblame: () => {} })
+    expect(button('Inline')?.title).toBe('Inline')
+    expect(button('Side by side')?.title).toBe('Side by side')
+    expect(button('Show the history of a.txt')?.title).toBe('History')
+    expect(button('Show the blame of a.txt')?.title).toBe('Blame')
+    // Icons only: the buttons have no visible text.
+    for (const b of target.querySelectorAll('header button')) {
+      expect(b.textContent?.trim()).toBe('')
+      expect(b.querySelector('svg')).not.toBeNull()
+    }
+  })
+
+  it('switches the layout and shows which one is on', () => {
+    mountWith({})
+    expect(button('Inline')?.getAttribute('aria-pressed')).toBe('true')
+    button('Side by side')!.click()
+    flushSync()
+    expect(settings.diffMode).toBe('split')
+    expect(button('Side by side')?.getAttribute('aria-pressed')).toBe('true')
+    expect(button('Inline')?.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('calls the callbacks with the path', () => {
+    const onhistory = vi.fn()
+    const onblame = vi.fn()
+    mountWith({ onhistory, onblame })
+    button('Show the history')!.click()
+    button('Show the blame')!.click()
+    expect(onhistory).toHaveBeenCalledWith('a.txt')
+    expect(onblame).toHaveBeenCalledWith('a.txt')
+  })
+
+  it('shows no history or blame button without a callback, and no blame for a deleted file', () => {
+    mountWith({})
+    expect(button('Show the history')).toBeNull()
+    expect(button('Show the blame')).toBeNull()
+    unmount(component!)
+    mountWith({ onhistory: () => {}, onblame: () => {} }, 'deleted')
+    expect(button('Show the history')).not.toBeNull()
+    expect(button('Show the blame')).toBeNull()
+  })
+})

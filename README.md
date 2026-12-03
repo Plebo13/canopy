@@ -22,10 +22,16 @@ Canopy can do these things now:
   to check out another local branch.
 - Use the sidebar entries **Local Changes** and **All Commits** to switch
   between the changes and the history. Drag the borders of the sidebar, the
-  commit list and the commit details to resize them. Canopy saves the sizes.
+  commit list and the file tree of a commit to resize them. Canopy saves the
+  sizes.
 - Show the commit history of the current branch, with branches and tags.
-- Show the message, author, parents and changed files of a commit.
-- Show the diff of a changed file, inline or side by side.
+- Show the author, the short hash, the date and the subject of a commit in
+  a header. Use the tab **Commit** to read the metadata, the parents and the
+  full message. Use the tab **Changes** to see the changed files as a tree
+  and the diff of the selected file.
+- Show the diff of a changed file, inline or side by side. Use the icon
+  buttons in the diff header to switch the layout or to open the history or
+  the blame of the file.
 - Show the changes as two file trees, Unstaged and Staged, with the diff on
   the right and the commit box below the diff. Switch each tree to a list.
   Select a folder to stage or unstage all files in it. Drag the borders of
