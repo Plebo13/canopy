@@ -58,8 +58,10 @@ pub enum OpenError {
     NoEditor,
     #[error("The command is empty")]
     EmptyCommand,
-    #[error("The command has a quote that is not closed: {0}")]
-    UnclosedQuote(String),
+    /// Without the command text: the command can contain a secret, and the
+    /// error goes to the log.
+    #[error("The command has a quote that is not closed")]
+    UnclosedQuote,
     #[error("The program {0} must be a name or an absolute path")]
     RelativeProgram(String),
     #[error(
@@ -148,6 +150,11 @@ pub trait Launcher {
     /// absolute folders in `PATH`. In the Flatpak this checks `/usr/bin` on
     /// the host. Returns the path to start.
     fn find(&self, name: &str) -> Option<PathBuf>;
+    /// `path` exists. For the fixed paths of the macOS default terminal.
+    fn exists(&self, path: &Path) -> bool;
+    /// The Windows folder (`%SystemRoot%`), for `cmd.exe`. `None` when it
+    /// is not set.
+    fn windows_folder(&self) -> Option<PathBuf>;
     fn spawn(&self, launch: &Launch) -> io::Result<()>;
     fn reveal(&self, path: &Path) -> io::Result<()>;
     fn open_default(&self, path: &Path) -> io::Result<()>;
@@ -215,6 +222,13 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
     match request.target {
         Target::FileManager => Ok(match item {
             Some(item) if item != root => Action::Reveal(item),
+            // macOS `open` starts a folder that is a bundle (`Tool.app`,
+            // `x.prefPane`, ...) and a clone can give the repo folder such a
+            // name. A fixed list cannot know all bundle types, so on macOS
+            // the file manager always selects the repo folder. On the other
+            // systems a folder of a type that the OS could run is selected
+            // too, as a second guard.
+            _ if os == Os::MacOs || is_executable_type(&root) => Action::Reveal(root),
             _ => Action::OpenDefault(root),
         }),
         Target::DefaultApp => {
@@ -243,7 +257,7 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
                     launch.new_console = true;
                     launch
                 }
-                None => default_terminal(launcher, os, &dir)?,
+                None => default_terminal(launcher, os, &root, &dir)?,
             };
             Ok(Action::Spawn(launch))
         }
@@ -311,11 +325,16 @@ fn user_launch(
 /// - A name is searched in the absolute folders of `PATH` (not in `.` or
 ///   other relative folders). In the Flatpak, the host finds the name.
 /// - The program must not be inside the repository.
+/// - The program must not start with `-`: in the Flatpak, `flatpak-spawn`
+///   would read it as its own option.
 pub fn resolve_program(
     launcher: &dyn Launcher,
     root: &Path,
     program: &str,
 ) -> Result<OsString, OpenError> {
+    if program.starts_with('-') {
+        return Err(OpenError::OptionLike(program.to_owned()));
+    }
     let has_separator = program.contains('/') || (cfg!(windows) && program.contains('\\'));
     let found = if has_separator {
         let path = Path::new(program);
@@ -331,9 +350,15 @@ pub fn resolve_program(
             .find(program)
             .ok_or_else(|| OpenError::ProgramNotFound(program.to_owned()))?
     };
+    outside_repo(root, program, found)
+}
+
+/// Refuses `found` (the program `name`) when it is inside the repository,
+/// before or after symbolic links are resolved.
+fn outside_repo(root: &Path, name: &str, found: PathBuf) -> Result<OsString, OpenError> {
     let canonical = canonical_path(&found).unwrap_or_else(|_| found.clone());
     if canonical.starts_with(root) || found.starts_with(root) {
-        return Err(OpenError::ProgramInRepository(program.to_owned()));
+        return Err(OpenError::ProgramInRepository(name.to_owned()));
     }
     Ok(found.into_os_string())
 }
@@ -350,38 +375,66 @@ pub const LINUX_TERMINALS: &[&str] = &[
     "xterm",
 ];
 
-/// The default terminal for `os`, opened in `dir`.
+/// The macOS Terminal app, by full path. The first one that exists is used.
+pub const MACOS_TERMINALS: &[&str] = &[
+    "/System/Applications/Utilities/Terminal.app",
+    "/Applications/Utilities/Terminal.app",
+];
+
+/// The default terminal for `os`, opened in `dir`. Like a program from a
+/// setting, the program must not be inside the repository `root`.
 ///
-/// - macOS: `open -a Terminal <dir>` (`/usr/bin/open`).
-/// - Windows: `wt -d <dir>`; else `cmd` in `dir`, in a new console. `wt`
-///   reads `;` as a separator of its own commands, so a folder with `;`
-///   uses `cmd`.
+/// - macOS: `/usr/bin/open -a <Terminal.app> -- <dir>`, with the full path
+///   of Terminal from [`MACOS_TERMINALS`], not the name.
+/// - Windows: `wt -d <dir>`; else `%SystemRoot%\System32\cmd.exe` in
+///   `dir`, in a new console (`PATH` is not searched for `cmd`). `wt` reads
+///   `;` as a separator of its own commands, so a folder with `;` uses
+///   `cmd`.
 /// - Linux: the first found of [`LINUX_TERMINALS`], in `dir`.
-pub fn default_terminal(launcher: &dyn Launcher, os: Os, dir: &Path) -> Result<Launch, OpenError> {
-    let launch = |program: OsString, args: Vec<OsString>| Launch {
-        program,
-        args,
-        cwd: dir.to_owned(),
-        new_console: true,
+pub fn default_terminal(
+    launcher: &dyn Launcher,
+    os: Os,
+    root: &Path,
+    dir: &Path,
+) -> Result<Launch, OpenError> {
+    let launch = |name: &str, program: PathBuf, args: Vec<OsString>| {
+        Ok(Launch {
+            program: outside_repo(root, name, program)?,
+            args,
+            cwd: dir.to_owned(),
+            new_console: true,
+        })
     };
     match os {
-        Os::MacOs => Ok(launch(
-            "/usr/bin/open".into(),
-            vec!["-a".into(), "Terminal".into(), path_arg(dir)?],
-        )),
+        Os::MacOs => {
+            let app = MACOS_TERMINALS
+                .iter()
+                .map(Path::new)
+                .find(|app| launcher.exists(app))
+                .ok_or(OpenError::NoTerminal)?;
+            let args = vec!["-a".into(), app.into(), "--".into(), path_arg(dir)?];
+            launch("open", "/usr/bin/open".into(), args)
+        }
         Os::Windows => {
             let has_semicolon = dir.as_os_str().as_encoded_bytes().contains(&b';');
             if !has_semicolon && let Some(wt) = launcher.find("wt") {
-                return Ok(launch(wt.into(), vec!["-d".into(), path_arg(dir)?]));
+                return launch("wt", wt, vec!["-d".into(), path_arg(dir)?]);
             }
-            let cmd = launcher.find("cmd").ok_or(OpenError::NoTerminal)?;
-            Ok(launch(cmd.into(), Vec::new()))
+            let cmd = launcher
+                .windows_folder()
+                .filter(|folder| folder.is_absolute())
+                .ok_or(OpenError::NoTerminal)?
+                .join("System32")
+                .join("cmd.exe");
+            launch("cmd", cmd, Vec::new())
         }
-        Os::Linux => LINUX_TERMINALS
-            .iter()
-            .find_map(|name| launcher.find(name))
-            .map(|program| launch(program.into(), Vec::new()))
-            .ok_or(OpenError::NoTerminal),
+        Os::Linux => {
+            let (name, program) = LINUX_TERMINALS
+                .iter()
+                .find_map(|name| launcher.find(name).map(|program| (*name, program)))
+                .ok_or(OpenError::NoTerminal)?;
+            launch(name, program, Vec::new())
+        }
     }
 }
 
@@ -421,7 +474,7 @@ pub fn split_command(command: &str) -> Result<Vec<String>, OpenError> {
         }
     }
     if quote.is_some() {
-        return Err(OpenError::UnclosedQuote(command.to_owned()));
+        return Err(OpenError::UnclosedQuote);
     }
     if in_arg {
         out.push(current);
@@ -487,6 +540,30 @@ const EXECUTABLE_TYPES: &[&str] = &[
     "application",
     "appref-ms",
     "settingcontent-ms",
+    "wsb",
+    "searchconnector-ms",
+    "diagcab",
+    "diagcfg",
+    "diagpkg",
+    "appinstaller",
+    "appx",
+    "appxbundle",
+    "msix",
+    "msixbundle",
+    "website",
+    "theme",
+    "themepack",
+    "deskthemepack",
+    "vsto",
+    "xbap",
+    "psc1",
+    "ps1xml",
+    "shs",
+    "shb",
+    "mde",
+    "ade",
+    "adp",
+    "accde",
     // macOS
     "app",
     "command",
@@ -510,11 +587,15 @@ const EXECUTABLE_TYPES: &[&str] = &[
     "mdimporter",
     "wdgt",
     "osax",
+    "shortcut",
+    "mobileconfig",
     // Linux and all
     "desktop",
     "appimage",
     "jar",
     "sh",
+    "run",
+    "flatpakref",
 ];
 
 /// The file has a type from [`EXECUTABLE_TYPES`], or on Windows a type
@@ -666,6 +747,14 @@ impl Launcher for SystemLauncher {
         found.then_some(path)
     }
 
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn windows_folder(&self) -> Option<PathBuf> {
+        std::env::var_os("SystemRoot").map(PathBuf::from)
+    }
+
     fn spawn(&self, launch: &Launch) -> io::Result<()> {
         let mut cmd = if self.on_host {
             Self::host_command(&launch.program, Some(&launch.cwd), &launch.args)
@@ -736,6 +825,8 @@ mod tests {
     struct FakeLauncher {
         on_host: bool,
         programs: HashMap<String, PathBuf>,
+        existing: Vec<PathBuf>,
+        windows_folder: Option<PathBuf>,
         fail: bool,
         calls: Mutex<Vec<Action>>,
     }
@@ -767,6 +858,12 @@ mod tests {
         }
         fn find(&self, name: &str) -> Option<PathBuf> {
             self.programs.get(name).cloned()
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.existing.iter().any(|p| p == path)
+        }
+        fn windows_folder(&self) -> Option<PathBuf> {
+            self.windows_folder.clone()
         }
         fn spawn(&self, launch: &Launch) -> io::Result<()> {
             self.result(Action::Spawn(launch.clone()))
@@ -973,14 +1070,18 @@ mod tests {
         assert_eq!(split_command(""), Err(OpenError::EmptyCommand));
         assert_eq!(split_command("   "), Err(OpenError::EmptyCommand));
         assert_eq!(split_command(r#""" x"#), Err(OpenError::EmptyCommand));
-        assert_eq!(
-            split_command(r#"""" x"#),
-            Err(OpenError::UnclosedQuote(r#"""" x"#.into()))
-        );
-        assert_eq!(
-            split_command(r#"code "a b"#),
-            Err(OpenError::UnclosedQuote(r#"code "a b"#.into()))
-        );
+        assert_eq!(split_command(r#"""" x"#), Err(OpenError::UnclosedQuote));
+        assert_eq!(split_command(r#"code "a b"#), Err(OpenError::UnclosedQuote));
+    }
+
+    #[test]
+    fn the_unclosed_quote_error_does_not_show_the_command() {
+        // The error goes to the log; the command can contain a secret.
+        let err = split_command(r#"ed --token="s3cret"#).unwrap_err();
+        assert_eq!(err, OpenError::UnclosedQuote);
+        let text = err.to_string();
+        assert_eq!(text, "The command has a quote that is not closed");
+        assert!(!text.contains("s3cret"), "{text}");
     }
 
     #[test]
@@ -1085,6 +1186,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn refuses_a_program_that_starts_with_a_dash() {
+        // `flatpak-spawn` would read it as its own option.
+        let (_dir, repo) = repo();
+        for on_host in [false, true] {
+            let launcher = FakeLauncher {
+                on_host,
+                programs: HashMap::from([("--env=X=1".to_owned(), PathBuf::from("/usr/bin/x"))]),
+                ..FakeLauncher::default()
+            };
+            for program in ["-x", "--env=X=1", "--directory=/tmp"] {
+                assert_eq!(
+                    resolve_program(&launcher, &repo, program),
+                    Err(OpenError::OptionLike(program.into())),
+                    "{program} on_host={on_host}"
+                );
+            }
+            for (target, command) in [
+                (Target::Editor, "--env=X=1 code"),
+                (Target::Terminal, "'-x' kitty"),
+            ] {
+                assert!(
+                    matches!(
+                        plan(
+                            &launcher,
+                            Os::Linux,
+                            &request(&repo, target, None, Some(command))
+                        ),
+                        Err(OpenError::OptionLike(_))
+                    ),
+                    "{command} on_host={on_host}"
+                );
+            }
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn finds_programs_only_in_absolute_path_folders() {
@@ -1133,26 +1270,67 @@ mod tests {
     // --- Defaults per OS ---
 
     #[test]
-    fn macos_opens_terminal_app() {
+    fn macos_opens_terminal_app_by_full_path() {
         let (_dir, repo) = repo();
-        let launcher = FakeLauncher::default();
-        let launch = default_terminal(&launcher, Os::MacOs, &repo).unwrap();
+        let both = FakeLauncher {
+            existing: MACOS_TERMINALS.iter().map(PathBuf::from).collect(),
+            ..FakeLauncher::default()
+        };
+        let launch = default_terminal(&both, Os::MacOs, &repo, &repo).unwrap();
         assert_eq!(launch.program, "/usr/bin/open");
-        assert_eq!(os(&launch.args), ["-a", "Terminal", repo.to_str().unwrap()]);
+        assert_eq!(
+            os(&launch.args),
+            [
+                "-a",
+                "/System/Applications/Utilities/Terminal.app",
+                "--",
+                repo.to_str().unwrap()
+            ]
+        );
         assert_eq!(launch.cwd, repo);
+
+        // Older macOS: Terminal is in /Applications/Utilities.
+        let old = FakeLauncher {
+            existing: vec![PathBuf::from("/Applications/Utilities/Terminal.app")],
+            ..FakeLauncher::default()
+        };
+        let launch = default_terminal(&old, Os::MacOs, &repo, &repo).unwrap();
+        assert_eq!(
+            os(&launch.args)[..3],
+            ["-a", "/Applications/Utilities/Terminal.app", "--"]
+        );
+
+        assert_eq!(
+            default_terminal(&FakeLauncher::default(), Os::MacOs, &repo, &repo),
+            Err(OpenError::NoTerminal)
+        );
+    }
+
+    /// An absolute Windows folder on the OS that runs the test.
+    fn windows_folder() -> PathBuf {
+        PathBuf::from(if cfg!(windows) {
+            r"C:\Windows"
+        } else {
+            "/c/Windows"
+        })
     }
 
     #[test]
     fn windows_prefers_windows_terminal_then_cmd() {
         let dir = Path::new(r"C:\Users\ana\my repo");
-        let both = FakeLauncher::with(&[
-            (
-                "wt",
-                r"C:\Users\ana\AppData\Local\Microsoft\WindowsApps\wt.exe",
-            ),
-            ("cmd", r"C:\Windows\System32\cmd.exe"),
-        ]);
-        let launch = default_terminal(&both, Os::Windows, dir).unwrap();
+        let cmd = windows_folder().join("System32").join("cmd.exe");
+        let both = FakeLauncher {
+            windows_folder: Some(windows_folder()),
+            ..FakeLauncher::with(&[
+                (
+                    "wt",
+                    r"C:\Users\ana\AppData\Local\Microsoft\WindowsApps\wt.exe",
+                ),
+                // `cmd` is never searched in `PATH`.
+                ("cmd", r"C:\Users\ana\bin\cmd.exe"),
+            ])
+        };
+        let launch = default_terminal(&both, Os::Windows, dir, dir).unwrap();
         assert_eq!(
             launch.program,
             r"C:\Users\ana\AppData\Local\Microsoft\WindowsApps\wt.exe"
@@ -1160,19 +1338,32 @@ mod tests {
         assert_eq!(os(&launch.args), ["-d", r"C:\Users\ana\my repo"]);
         assert!(launch.new_console);
 
-        let cmd_only = FakeLauncher::with(&[("cmd", r"C:\Windows\System32\cmd.exe")]);
-        let launch = default_terminal(&cmd_only, Os::Windows, dir).unwrap();
-        assert_eq!(launch.program, r"C:\Windows\System32\cmd.exe");
+        let cmd_only = FakeLauncher {
+            windows_folder: Some(windows_folder()),
+            ..FakeLauncher::with(&[("cmd", r"C:\Users\ana\bin\cmd.exe")])
+        };
+        let launch = default_terminal(&cmd_only, Os::Windows, dir, dir).unwrap();
+        assert_eq!(launch.program, cmd);
         assert!(launch.args.is_empty());
         assert_eq!(launch.cwd, dir);
         assert!(launch.new_console);
 
         // `wt` reads `;` as its own separator: use `cmd`.
-        let launch = default_terminal(&both, Os::Windows, Path::new(r"C:\a;b")).unwrap();
-        assert_eq!(launch.program, r"C:\Windows\System32\cmd.exe");
+        let semicolon = Path::new(r"C:\a;b");
+        let launch = default_terminal(&both, Os::Windows, semicolon, semicolon).unwrap();
+        assert_eq!(launch.program, cmd);
 
+        // No `SystemRoot`, or a relative one: no `cmd`.
         assert_eq!(
-            default_terminal(&FakeLauncher::default(), Os::Windows, dir),
+            default_terminal(&FakeLauncher::default(), Os::Windows, dir, dir),
+            Err(OpenError::NoTerminal)
+        );
+        let relative = FakeLauncher {
+            windows_folder: Some(PathBuf::from("Windows")),
+            ..FakeLauncher::default()
+        };
+        assert_eq!(
+            default_terminal(&relative, Os::Windows, dir, dir),
             Err(OpenError::NoTerminal)
         );
     }
@@ -1182,7 +1373,7 @@ mod tests {
         let dir = Path::new("/home/ana/repo");
         let launcher =
             FakeLauncher::with(&[("xterm", "/usr/bin/xterm"), ("konsole", "/usr/bin/konsole")]);
-        let launch = default_terminal(&launcher, Os::Linux, dir).unwrap();
+        let launch = default_terminal(&launcher, Os::Linux, dir, dir).unwrap();
         assert_eq!(launch.program, "/usr/bin/konsole");
         assert!(launch.args.is_empty());
         assert_eq!(launch.cwd, dir);
@@ -1191,12 +1382,46 @@ mod tests {
             ("x-terminal-emulator", "/usr/bin/x-terminal-emulator"),
             ("xterm", "/usr/bin/xterm"),
         ]);
-        let launch = default_terminal(&debian, Os::Linux, dir).unwrap();
+        let launch = default_terminal(&debian, Os::Linux, dir, dir).unwrap();
         assert_eq!(launch.program, "/usr/bin/x-terminal-emulator");
 
         assert_eq!(
-            default_terminal(&FakeLauncher::default(), Os::Linux, dir),
+            default_terminal(&FakeLauncher::default(), Os::Linux, dir, dir),
             Err(OpenError::NoTerminal)
+        );
+    }
+
+    #[test]
+    fn a_default_terminal_inside_the_repo_is_refused() {
+        let (_dir, repo) = repo();
+        let inside = |name: &str| repo.join("bin").join(name);
+        let linux = FakeLauncher::with(&[("xterm", inside("xterm").to_str().unwrap())]);
+        assert_eq!(
+            default_terminal(&linux, Os::Linux, &repo, &repo),
+            Err(OpenError::ProgramInRepository("xterm".into()))
+        );
+        let wt = FakeLauncher::with(&[("wt", inside("wt.exe").to_str().unwrap())]);
+        assert_eq!(
+            default_terminal(&wt, Os::Windows, &repo, &repo),
+            Err(OpenError::ProgramInRepository("wt".into()))
+        );
+        let system_root = FakeLauncher {
+            windows_folder: Some(repo.join("Windows")),
+            ..FakeLauncher::default()
+        };
+        assert_eq!(
+            default_terminal(&system_root, Os::Windows, &repo, &repo),
+            Err(OpenError::ProgramInRepository("cmd".into()))
+        );
+        // Through `plan` too: the terminal opens in a subfolder, but the
+        // check uses the repo root.
+        assert_eq!(
+            plan(
+                &linux,
+                Os::Linux,
+                &request(&repo, Target::Terminal, Some("src"), None)
+            ),
+            Err(OpenError::ProgramInRepository("xterm".into()))
         );
     }
 
@@ -1245,6 +1470,70 @@ mod tests {
             plan_for(Some("src/a b.txt")),
             Ok(Action::Reveal(repo.join("src").join("a b.txt")))
         );
+        assert_eq!(plan_for(Some("src")), Ok(Action::Reveal(repo.join("src"))));
+        // macOS `open` can start a folder (a bundle), so macOS always
+        // selects the repo folder.
+        for path in [None, Some(".")] {
+            assert_eq!(
+                plan(
+                    &launcher,
+                    Os::MacOs,
+                    &request(&repo, Target::FileManager, path, None)
+                ),
+                Ok(Action::Reveal(repo.clone())),
+                "{path:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_file_manager_never_opens_a_repo_folder_named_like_a_program() {
+        // A clone of `https://host/x/Tool.app.git` has the folder `Tool.app`.
+        // `open -- Tool.app` on macOS would start it as an application.
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = FakeLauncher::default();
+        for name in ["Tool.app", "Pane.prefPane", "run.EXE", "x.desktop"] {
+            let repo = dir.path().join(name);
+            std::fs::create_dir_all(repo.join(".git")).unwrap();
+            std::fs::create_dir_all(repo.join("sub.app")).unwrap();
+            let repo = canonical_path(&repo).unwrap();
+            for os in [Os::MacOs, Os::Windows, Os::Linux] {
+                for path in [None, Some("."), Some("sub.app/..")] {
+                    let action = plan(
+                        &launcher,
+                        os,
+                        &request(&repo, Target::FileManager, path, None),
+                    );
+                    assert_eq!(
+                        action,
+                        Ok(Action::Reveal(repo.clone())),
+                        "{name} {os:?} {path:?}"
+                    );
+                }
+                // A program folder inside the repo is selected, not opened.
+                assert_eq!(
+                    plan(
+                        &launcher,
+                        os,
+                        &request(&repo, Target::FileManager, Some("sub.app"), None)
+                    ),
+                    Ok(Action::Reveal(repo.join("sub.app"))),
+                    "{name} {os:?}"
+                );
+                // The default program refuses the repo folder.
+                assert!(
+                    matches!(
+                        plan(
+                            &launcher,
+                            os,
+                            &request(&repo, Target::DefaultApp, None, None)
+                        ),
+                        Err(OpenError::Executable(_))
+                    ),
+                    "{name} {os:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1290,7 +1579,20 @@ mod tests {
     #[test]
     fn the_default_program_does_not_open_more_types_in_any_case() {
         let (_dir, repo) = repo();
-        let names = ["a.PyW", "Pane.prefPane", "q.library-MS", "m.MSH2XML"];
+        let names = [
+            "a.PyW",
+            "Pane.prefPane",
+            "q.library-MS",
+            "m.MSH2XML",
+            "s.WSB",
+            "p.msixBundle",
+            "t.deskthemepack",
+            "x.searchConnector-ms",
+            "s.shortcut",
+            "p.mobileconfig",
+            "i.RUN",
+            "a.flatpakref",
+        ];
         for name in names {
             std::fs::write(repo.join(name), "").unwrap();
         }
