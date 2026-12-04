@@ -14,6 +14,7 @@ function setup(extra: Record<string, unknown> = {}) {
     onbranch: vi.fn(),
     onmore: vi.fn(),
     onbranchmenu: vi.fn(),
+    onopenin: vi.fn(),
   }
   component = mount(Toolbar, {
     target,
@@ -51,7 +52,7 @@ afterEach(() => {
 describe('Toolbar', () => {
   it('has a text label on every action, so screen readers get a name', () => {
     const { button } = setup()
-    for (const name of ['Fetch', 'Pull', 'Push', 'Stash', 'Branch', 'More']) {
+    for (const name of ['Fetch', 'Pull', 'Push', 'Stash', 'Branch', 'Open in', 'More']) {
       expect(button(name), name).toBeTruthy()
     }
   })
@@ -64,12 +65,21 @@ describe('Toolbar', () => {
     button('Stash').click()
     button('Branch').click()
     button('More').click()
+    button('Open in').click()
     expect(calls.onfetch).toHaveBeenCalledOnce()
     expect(calls.onpull).toHaveBeenCalledOnce()
     expect(calls.onpush).toHaveBeenCalledOnce()
     expect(calls.onstash).toHaveBeenCalledOnce()
     expect(calls.onbranch).toHaveBeenCalledOnce()
     expect(calls.onmore).toHaveBeenCalledOnce()
+    // The Open in menu opens below its own button.
+    expect(calls.onopenin).toHaveBeenCalledExactlyOnceWith(button('Open in'))
+  })
+
+  it('keeps Open in on while busy: it does not change the repository', () => {
+    const { button } = setup({ busy: true })
+    expect(button('Open in').disabled).toBe(false)
+    expect(button('Open in').getAttribute('aria-haspopup')).toBe('menu')
   })
 
   it('shows the repository name and opens the branch menu from the branch name', () => {

@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte'
   import type { RepoEntry } from '../api/repos'
   import { shortHash } from '../history'
+  import { repoEntries } from '../openIn'
   import { headLabel } from '../repos'
   import { branchChoices, pullBadge, pushBadge } from '../navigation'
   import { bannerText, sequenceNames } from '../sequence'
@@ -11,6 +12,7 @@
   import { History } from '../stores/history.svelte'
   import { Navigation } from '../stores/navigation.svelte'
   import { repos } from '../stores/repos.svelte'
+  import { settings } from '../stores/settings.svelte'
   import { registerShortcuts } from '../stores/shortcuts.svelte'
   import ActivityBar from './ActivityBar.svelte'
   import ChangesView from './ChangesView.svelte'
@@ -163,6 +165,23 @@
     )
   }
 
+  /** The "Open in" menu: this repository in the file manager, a terminal or the editor. */
+  function openInMenu(anchor: HTMLElement) {
+    const [x, y] = belowElement(anchor)
+    // Give the focus to the button: it is not always focused after a click, and the
+    // menu hands the focus back to it when it closes.
+    anchor.focus()
+    openMenu(
+      repoEntries(settings.hasEditor).map(({ label, target }) => ({
+        label,
+        action: () => actions.openIn(target),
+      })),
+      x,
+      y,
+      'Open in',
+    )
+  }
+
   /** The menu of a commit in the history. */
   function commitMenu(index: number, x: number, y: number) {
     const commit = history.commits[index]
@@ -312,6 +331,7 @@
       onbranch={() => branches.create()}
       onmore={moreMenu}
       onbranchmenu={branchMenu}
+      onopenin={openInMenu}
     />
   {:else}
     <header>
@@ -394,6 +414,7 @@
               onhistory={(path) => nav.openFile(path, 'history', null)}
               onblame={(path) => nav.openFile(path, 'blame', null)}
               onsetup={() => setup?.show()}
+              onopenin={(target, path) => actions.openIn(target, path)}
             />
           </div>
         {:else}
@@ -415,6 +436,7 @@
             <div class="details">
               <CommitDetailsPane
                 {history}
+                onopenin={(target, path) => actions.openIn(target, path)}
                 onhistory={(path) => nav.openFile(path, 'history', null)}
                 onblame={(path) =>
                   nav.openFile(path, 'blame', history.selectedCommit?.hash ?? null)}

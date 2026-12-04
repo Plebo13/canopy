@@ -10,6 +10,8 @@ export const THEMES: readonly Theme[] = ['light', 'dark', 'system']
 
 const DIFF_MODE_KEY = 'canopy.diffMode'
 const SYNTAX_HIGHLIGHTING_KEY = 'canopy.syntaxHighlighting'
+const TERMINAL_COMMAND_KEY = 'canopy.terminalCommand'
+const EDITOR_COMMAND_KEY = 'canopy.editorCommand'
 // index.html reads this key too, to set the theme before the first paint.
 const THEME_KEY = 'canopy.theme'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
@@ -28,6 +30,15 @@ export function loadSyntaxHighlighting(): boolean {
     return localStorage.getItem(SYNTAX_HIGHLIGHTING_KEY) !== 'off'
   } catch {
     return true
+  }
+}
+
+/** Read a saved command. Missing or unreadable values give an empty text. */
+export function loadCommand(key: typeof TERMINAL_COMMAND_KEY | typeof EDITOR_COMMAND_KEY): string {
+  try {
+    return localStorage.getItem(key) ?? ''
+  } catch {
+    return ''
   }
 }
 
@@ -66,6 +77,8 @@ class Settings {
   #theme = $state<Theme>(loadTheme())
   #diffMode = $state<DiffMode>(loadDiffMode())
   #syntaxHighlighting = $state(loadSyntaxHighlighting())
+  #terminalCommand = $state(loadCommand(TERMINAL_COMMAND_KEY))
+  #editorCommand = $state(loadCommand(EDITOR_COMMAND_KEY))
 
   get theme(): Theme {
     return this.#theme
@@ -117,6 +130,50 @@ class Settings {
       // Storage can be unavailable; the setting then lasts for this session.
     }
   }
+
+  /**
+   * The program that "Open in" uses for a terminal, with its arguments. Empty
+   * means the OS default. The text is kept as typed; `commandFor` in `openIn.ts` trims it.
+   */
+  get terminalCommand(): string {
+    return this.#terminalCommand
+  }
+
+  set terminalCommand(command: string) {
+    this.#terminalCommand = command
+    saveText(TERMINAL_COMMAND_KEY, command)
+  }
+
+  /** The program that "Open in" uses for the editor, for example `code`. Empty means none. */
+  get editorCommand(): string {
+    return this.#editorCommand
+  }
+
+  set editorCommand(command: string) {
+    this.#editorCommand = command
+    saveText(EDITOR_COMMAND_KEY, command)
+  }
+
+  /** The "Editor" entries of "Open in" show only when an editor command is set. */
+  get hasEditor(): boolean {
+    return this.#editorCommand.trim() !== ''
+  }
+}
+
+function saveText(key: string, value: string): void {
+  try {
+    if (value.trim() === '') localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // Storage can be unavailable; the setting then lasts for this session.
+  }
 }
 
 export const settings = new Settings()
+
+/** Whether the settings dialog is open. The dialog and the status bar button share it. */
+class SettingsDialog {
+  open = $state(false)
+}
+
+export const settingsDialog = new SettingsDialog()

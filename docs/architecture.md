@@ -814,6 +814,30 @@ Limit: the backend cannot check that `command` really comes from the
 user's setting. A changed web view could ask for any program on the
 user's system. It cannot run a program from the repository or use a shell.
 
+Frontend:
+
+- `settings.terminalCommand` and `settings.editorCommand`
+  (`src/lib/stores/settings.svelte.ts`) are kept in local storage
+  (`canopy.terminalCommand`, `canopy.editorCommand`) as typed. The settings
+  dialog (`SettingsDialog.svelte`, opened from the status bar) edits them.
+  An empty value is removed. `settings.hasEditor` is true when the editor
+  command is not empty. The Editor entries of all menus show only then.
+- `RepoActions.openIn(target, path, repo)` calls `open_in` and gives the
+  command that goes with the target (`commandFor` in `src/lib/openIn.ts`:
+  the editor command for `editor`, the terminal command for `terminal`,
+  nothing for the others). It is not a Git action: it does not set `busy`.
+  If it fails, the error bar of the repository shows the full message of
+  the backend.
+- The menus are built by `repoEntries` (toolbar), `fileMenuItems` (files) and
+  `worktreeEntries` (worktrees) in `src/lib/openIn.ts`. The file manager
+  label is "Finder" (macOS), "Explorer" (Windows) or "File manager".
+- `FileTree` has the prop `menuItems(file)`. It opens `ContextMenu` on right
+  click, on the Menu key and on Shift+F10. A right click inside a selection
+  keeps the selection. `ContextMenu` stops the keydown events that it gets,
+  so a key like Delete does not reach the owner of the tree. The Changes
+  view turns the entries off for a deleted file. The trees of the commit
+  details open the file in the working tree, not the version of the commit.
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a

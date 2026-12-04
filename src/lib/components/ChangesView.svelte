@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { repoPath } from '../api/worktree'
   import { languageExtension } from '../languages'
+  import type { OpenHandler } from '../openIn'
   import type { Changes } from '../stores/changes.svelte'
   import { Resolution } from '../stores/resolution.svelte'
   import { settings } from '../stores/settings.svelte'
@@ -17,12 +18,15 @@
     onhistory,
     onblame,
     onsetup,
+    onopenin,
   }: {
     changes: Changes
     onhistory?: (path: string) => void
     onblame?: (path: string) => void
     /** Opens the Git setup, for the merge tool. */
     onsetup?: () => void
+    /** Opens a file in another program ("Open in"). */
+    onopenin?: OpenHandler
   } = $props()
 
   // Pane sizes. `Splitter` loads and saves them.
@@ -69,7 +73,7 @@
   <div class="panes">
     <div class="lists" style:width="{listWidth}px">
       <div class="list" style:height="{unstagedHeight}px">
-        <ChangesTree {changes} area="unstaged" />
+        <ChangesTree {changes} area="unstaged" {onopenin} />
       </div>
       <Splitter
         orientation="horizontal"
@@ -80,7 +84,7 @@
         label="Resize the unstaged files"
       />
       <div class="list grow">
-        <ChangesTree {changes} area="staged" />
+        <ChangesTree {changes} area="staged" {onopenin} />
       </div>
     </div>
     <Splitter

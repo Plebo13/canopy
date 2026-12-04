@@ -8,6 +8,7 @@
   import CredentialDialog from './lib/components/CredentialDialog.svelte'
   import GitProblem from './lib/components/GitProblem.svelte'
   import PromptDialog from './lib/components/PromptDialog.svelte'
+  import SettingsDialog from './lib/components/SettingsDialog.svelte'
   import ShortcutHelp from './lib/components/ShortcutHelp.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
@@ -82,6 +83,7 @@
 <ConfirmDialog />
 <PromptDialog />
 <CredentialDialog />
+<SettingsDialog />
 <ShortcutHelp />
 
 {#if gitBlocked}

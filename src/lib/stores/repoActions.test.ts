@@ -4,6 +4,7 @@ import type { Refs } from '../api/branches'
 import { confirm } from './confirm.svelte'
 import { credentials } from './credentials.svelte'
 import { RepoActions, STALL_MS } from './repoActions.svelte'
+import { settings } from './settings.svelte'
 
 type Call = { cmd: string; args: Record<string, unknown> }
 
@@ -201,5 +202,76 @@ describe('RepoActions stall check', () => {
     expect(actions.stalled).toBe(false)
     finish()
     await done
+  })
+})
+
+describe('RepoActions.openIn', () => {
+  afterEach(() => {
+    settings.terminalCommand = ''
+    settings.editorCommand = ''
+  })
+
+  it('opens the repository with the target, the path and the command of the setting', async () => {
+    settings.editorCommand = '  code --reuse-window  '
+    const calls = mockBackend()
+    await new RepoActions('/repo').openIn('editor', 'src/a.ts')
+    expect(calls).toEqual([
+      {
+        cmd: 'open_in',
+        args: { repo: '/repo', target: 'editor', path: 'src/a.ts', command: 'code --reuse-window' },
+      },
+    ])
+  })
+
+  it('sends no command for the file manager and the default app', async () => {
+    settings.editorCommand = 'code'
+    settings.terminalCommand = 'kitty'
+    const calls = mockBackend()
+    const actions = new RepoActions('/repo')
+    await actions.openIn('fileManager', 'a.txt')
+    await actions.openIn('defaultApp', 'a.txt')
+    expect(calls.map((c) => c.args.command)).toEqual([null, null])
+  })
+
+  it('sends the terminal command, or null for the OS default', async () => {
+    const calls = mockBackend()
+    const actions = new RepoActions('/repo')
+    await actions.openIn('terminal')
+    settings.terminalCommand = 'wezterm start --cwd .'
+    await actions.openIn('terminal')
+    expect(calls.map((c) => c.args.command)).toEqual([null, 'wezterm start --cwd .'])
+    expect(calls[0].args.path).toBeNull()
+  })
+
+  it('opens another folder for a worktree', async () => {
+    const calls = mockBackend()
+    await new RepoActions('/repo').openIn('terminal', null, '/work/feature')
+    expect(calls[0].args.repo).toBe('/work/feature')
+  })
+
+  it('shows the full message of the backend when it fails', async () => {
+    mockIPC(() => {
+      throw { message: 'The editor command "nope" was not found.\nTried: /usr/bin' }
+    })
+    const actions = new RepoActions('/repo')
+    await actions.openIn('editor', 'a.ts')
+    expect(actions.error).toEqual({
+      title: 'Could not open',
+      message: 'The editor command "nope" was not found.\nTried: /usr/bin',
+      hint: null,
+    })
+  })
+
+  it('does not block other actions and clears only its own old error', async () => {
+    mockBackend()
+    const actions = new RepoActions('/repo')
+    actions.error = { title: 'Could not open', message: 'old', hint: null }
+    await actions.openIn('fileManager')
+    expect(actions.error).toBeNull()
+    expect(actions.busy).toBe(false)
+
+    actions.error = { title: 'Fetch failed', message: 'network', hint: null }
+    await actions.openIn('fileManager')
+    expect(actions.error?.title).toBe('Fetch failed')
   })
 })

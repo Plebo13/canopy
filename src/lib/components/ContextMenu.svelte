@@ -58,6 +58,9 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    // The menu can sit inside a component with its own keys (Delete in the changes list).
+    // While the menu has the focus, those keys must not reach it.
+    event.stopPropagation()
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       move(event.key === 'ArrowDown' ? 1 : -1)

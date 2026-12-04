@@ -3,8 +3,10 @@
   import type { FileChange } from '../api/history'
   import { fromChangeKind, type FileNode, type TreeEntry, type TreeNode } from '../fileTree'
   import { formatTime, hasSeparateCommitter, shortHash, splitMessage } from '../history'
+  import { fileMenuItems, type OpenHandler } from '../openIn'
   import { tabForKey } from '../tabList'
   import type { DetailsTab, History } from '../stores/history.svelte'
+  import { settings } from '../stores/settings.svelte'
   import { TreeAt } from '../stores/treeAt.svelte'
   import Avatar from './Avatar.svelte'
   import DiffView from './DiffView.svelte'
@@ -17,13 +19,22 @@
     history,
     onhistory,
     onblame,
+    onopenin,
   }: {
     history: History
     /** Opens the history of a file. */
     onhistory?: (path: string) => void
     /** Opens the blame of a file at the selected commit. */
     onblame?: (path: string) => void
+    /** Opens a file in another program ("Open in"). It opens the file in the working tree. */
+    onopenin?: OpenHandler
   } = $props()
+
+  /** The context menu of a file in either tree. The program opens the file in the working tree. */
+  const fileMenu = $derived(
+    onopenin &&
+      ((file: FileNode) => fileMenuItems(file.path, onopenin, { hasEditor: settings.hasEditor })),
+  )
 
   /** The tabs, in order. */
   const TABS: { id: DetailsTab; label: string }[] = [
@@ -213,6 +224,7 @@
               bind:selected
               focusId={history.selectedPath}
               empty="This commit changes no files."
+              menuItems={fileMenu}
               {onfocuschange}
               onopen={openFile}
             />
@@ -270,6 +282,7 @@
               defaultExpanded={false}
               focusId={treeAt.selectedPath}
               empty="This commit has no files."
+              menuItems={fileMenu}
               onexpand={(dir) => void treeAt.loadFolder(dir)}
               ontoggle={(dir, expanded) => treeAt.setExpanded(dir, expanded)}
               onfocuschange={onTreeFocus}
