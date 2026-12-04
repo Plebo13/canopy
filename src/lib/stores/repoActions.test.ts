@@ -223,6 +223,27 @@ describe('RepoActions.openIn', () => {
     ])
   })
 
+  it.each([
+    ['a leading dash', '-rf'],
+    ['a hash and a percent sign', 'docs/#1 100%.md'],
+    ['spaces', 'my docs/a b.txt'],
+    ['a newline', 'weird\nname.txt'],
+    ['non-ASCII letters', 'über/日本語/ñ.txt'],
+    ['a dot-dot name that is a file name', '..foo'],
+    ['a backslash', 'a\\b.txt'],
+  ])('sends a path with %s unchanged, as one value', async (_name, path) => {
+    // The UI adds no quotes and no escapes. The backend takes the path as one argument.
+    settings.editorCommand = 'code'
+    const calls = mockBackend()
+    await new RepoActions('/repo with space').openIn('editor', path)
+    expect(calls).toEqual([
+      {
+        cmd: 'open_in',
+        args: { repo: '/repo with space', target: 'editor', path, command: 'code' },
+      },
+    ])
+  })
+
   it('sends no command for the file manager and the default app', async () => {
     settings.editorCommand = 'code'
     settings.terminalCommand = 'kitty'
