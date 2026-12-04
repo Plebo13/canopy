@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::log::validate_object_id;
+use super::log::validate_full_object_id;
 use super::{GitCli, GitError};
 
 /// At most this many diff lines are returned for one file. Git is stopped
@@ -70,9 +70,9 @@ impl GitCli {
         path: &str,
         old_path: Option<&str>,
     ) -> Result<FileDiff, GitError> {
-        validate_object_id(commit)?;
+        validate_full_object_id(commit)?;
         if let Some(parent) = parent {
-            validate_object_id(parent)?;
+            validate_full_object_id(parent)?;
         }
 
         let mut args = vec!["diff-tree", "-p", "-M", "--no-color", "--no-ext-diff"];
