@@ -317,7 +317,7 @@ Acceptance: the release workflow builds all bundles in a dry run on a branch.
 The board holds 0.1.0 until this section is done (decision 9). The goal is a
 UI with the function of [Fork](https://git-fork.com), not a copy of it.
 
-- [ ] Design foundation: an icon set (SVG files from Lucide, no runtime
+- [x] Design foundation: an icon set (SVG files from Lucide, no runtime
       dependency), tokens for toolbars, rows, selection, status badges and
       8 lane colours, and a `Splitter` for panes that can be resized with
       the pointer and the arrow keys. The sizes are saved.
@@ -351,11 +351,11 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
 - [x] Conflict overview: for the selected file, one card per side with the
       branch, the change kind and the last commit. Take a whole side, open
       the merge editor, or open the external merge tool.
-- [ ] Interactive merge editor (decision 10): a modal with ours on the left,
+- [x] Interactive merge editor (decision 10): a modal with ours on the left,
       theirs on the right and the editable result below. Take left, right or
       both per conflict, previous and next conflict, line numbers, base as an
       option. It replaces the inline conflict editor of phase 5.
-- [ ] External merge tool (decision 11): `git mergetool --no-prompt -- <path>`
+- [x] External merge tool (decision 11): `git mergetool --no-prompt -- <path>`
       through the command layer, with the user's `merge.tool` setup.
 - [x] Syntax highlighting (decision 13) in diffs, file views and the merge
       editor, for a fixed set of languages. A setting turns it off.
@@ -506,6 +506,33 @@ No test reaches the internet: LFS tests use a local remote.
 - [ ] Check the shortcuts by hand in the built app on Windows and Linux. In
       particular, Ctrl+Tab can be taken by the OS or the web view. Cmd/Ctrl+Alt+Arrow
       switches tabs too.
+- [x] File tree at a commit: a short hash can resolve to a tag or a branch
+      with the same name, not to the commit. Fixed: `tree_list` and `file_at`
+      accept only full hashes (CAN-84).
+- [x] File tree at a commit: a folder with a missing blob does not list. In a
+      partial clone, the list can fetch blobs from the remote only to get the
+      sizes. Fixed: a missing blob has no size, and `ls-tree` does not fetch
+      (CAN-84).
+- [x] File tree at a commit: one very long `ls-tree` record had no size
+      limit, and its error text was not cut. Fixed: one record is at most
+      64 KiB, and the error text is cut (CAN-91).
+- [x] File tree at a commit: a full hash was accepted when its length was
+      not the hash length of the repository. Fixed: the object ID checks
+      accept only the hash length of the repository (CAN-92).
+- [x] Open in, macOS: when the repo folder has a program name (for example
+      `Tool.app`), "File manager" starts that folder as a program. It must
+      show the folder. Fixed in CAN-80. `main` had this bug from 2026-12-03
+      20:12 to 2026-12-04 06:21 UTC. No release was made in that time.
+- [ ] Open in: a file path that is not valid UTF-8 cannot be opened. This is
+      a known limit.
+- [ ] Commit list: lanes after the twelfth are cut off at the edge of the
+      graph column (CAN-102).
+- [ ] Commit list: the column headers are not grid column headers, so a
+      screen reader does not connect them to the cells (CAN-102).
+- [ ] Commit list: "All branches / Current branch" is one setting for all
+      repositories, not one per repository (CAN-102).
+- [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
+      The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
       builds ran on these OSes.
 
@@ -541,6 +568,10 @@ No test reaches the internet: LFS tests use a local remote.
     packages only (`@codemirror/state`, `@codemirror/view`,
     `@codemirror/commands`). A plain text area cannot mark conflict blocks or
     keep them read-only.
+    Later (board, December 2026): the board accepts a bigger JS bundle.
+    With the merge editor, the start bundle is about 542 kB (240 kB
+    before). That is about 300 kB more, not the planned 150 kB. The syntax
+    languages load only when needed.
 11. **External merge tool: yes** (board, December 2026). Canopy runs
     `git mergetool` with the user's own tool setup. Canopy does not start a
     merge tool directly.
