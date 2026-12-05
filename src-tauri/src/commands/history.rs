@@ -3,7 +3,7 @@ use std::path::Path;
 use tauri::State;
 
 use super::{CommandError, CommandResult};
-use crate::git::{CommitDetails, FileBlob, FileDiff, LogPage, LogScope, RepoPath, TreeEntry};
+use crate::git::{CommitDetails, FileBlob, FileDiff, LogPage, LogScope, RepoPath, TreeListing};
 use crate::state::AppState;
 
 /// Largest page the frontend may ask for.
@@ -82,7 +82,8 @@ pub async fn commit_file_diff(
 
 /// Lists one folder level of `commit`. An empty `dir` is the top folder.
 /// `dir_bytes` holds the exact bytes of a path that is not valid UTF-8
-/// (`TreeEntry::path_bytes`).
+/// (`TreeEntry::path_bytes`). A folder with more than 50,000 entries gives
+/// the first 50,000 and `truncated: true`.
 #[tauri::command]
 pub async fn tree_list(
     state: State<'_, AppState>,
@@ -90,7 +91,7 @@ pub async fn tree_list(
     commit: String,
     dir: String,
     dir_bytes: Option<Vec<u8>>,
-) -> CommandResult<Vec<TreeEntry>> {
+) -> CommandResult<TreeListing> {
     let dir = RepoPath {
         path: dir,
         path_bytes: dir_bytes,

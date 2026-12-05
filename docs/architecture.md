@@ -563,8 +563,9 @@ server on `127.0.0.1`. No test reaches the internet.
   large repository is not read at once. Entries come in Git's tree order.
 - Canopy reads the entries one by one and keeps at most 50,000 of one
   folder. Then it stops Git, and the command log shows `ls-tree` as
-  stopped. The list does not say that it was cut; a list with exactly
-  50,000 entries can be incomplete.
+  stopped. The result is `{ entries, truncated }`. `truncated` is true only
+  if the folder has more than 50,000 entries; a folder with exactly 50,000
+  entries is complete.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
   (a gitlink, mode `160000`). Files and links usually have a size; folders
   and submodules do not.

@@ -50,6 +50,18 @@ pub struct TreeEntry {
     pub size: Option<u64>,
 }
 
+/// One folder level of a commit, as [`GitCli::tree_list`] returns it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeListing {
+    /// The entries in Git's tree order. At most [`MAX_TREE_ENTRIES`].
+    pub entries: Vec<TreeEntry>,
+    /// The folder has more than [`MAX_TREE_ENTRIES`] entries, and `entries`
+    /// has only the first ones. A folder with exactly that many entries is
+    /// not truncated.
+    pub truncated: bool,
+}
+
 /// The content of one file in a commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,13 +84,14 @@ impl GitCli {
     /// not exist gives an empty list. `commit` must be a full hash.
     ///
     /// A folder with more than [`MAX_TREE_ENTRIES`] entries gives only the
-    /// first [`MAX_TREE_ENTRIES`]; the command log shows `ls-tree` as stopped.
+    /// first [`MAX_TREE_ENTRIES`], and [`TreeListing::truncated`] is set. The
+    /// command log shows `ls-tree` as stopped.
     pub async fn tree_list(
         &self,
         repo: &Path,
         commit: &str,
         dir: &RepoPath,
-    ) -> Result<Vec<TreeEntry>, GitError> {
+    ) -> Result<TreeListing, GitError> {
         self.tree_list_capped(repo, commit, dir, MAX_TREE_ENTRIES)
             .await
     }
@@ -90,7 +103,7 @@ impl GitCli {
         commit: &str,
         dir: &RepoPath,
         max_entries: usize,
-    ) -> Result<Vec<TreeEntry>, GitError> {
+    ) -> Result<TreeListing, GitError> {
         validate_full_object_id(commit)?;
         let mut args: Vec<OsString> = ["ls-tree", "-z", "--long", "--full-tree", commit, "--"]
             .into_iter()
@@ -122,12 +135,18 @@ impl GitCli {
                     "ls-tree: the folder has more than {max_entries} entries; showing the first {max_entries}"
                 );
                 // Dropping the process stops Git.
-                return Ok(entries);
+                return Ok(TreeListing {
+                    entries,
+                    truncated: true,
+                });
             }
             entries.push(parse_entry(record)?);
         }
         process.finish().await?;
-        Ok(entries)
+        Ok(TreeListing {
+            entries,
+            truncated: false,
+        })
     }
 
     /// Reads the file at `path` in `commit`. Files larger than
@@ -323,7 +342,12 @@ mod tests {
             .await;
         f.commit(&[("later.txt", "x\n")], "Later").await;
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         assert_eq!(names(&top), ["README.md", "a.txt", "src"]);
         assert_eq!(top[1].kind, TreeEntryKind::File);
         assert_eq!(top[1].size, Some(2));
@@ -335,7 +359,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("src"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(names(&src), ["git", "main.rs"]);
         assert_eq!(src[0].path, "src/git");
         assert_eq!(src[1].path, "src/main.rs");
@@ -345,7 +370,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("src/git/"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(names(&git), ["mod.rs"]);
         assert_eq!(git[0].path, "src/git/mod.rs");
 
@@ -353,7 +379,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("nope"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert!(missing.is_empty());
     }
 
@@ -369,7 +396,12 @@ mod tests {
         .await;
         let commit = commit_index(&f, "Add a link and a submodule").await;
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         let link = top.iter().find(|e| e.name == "link").unwrap();
         assert_eq!(link.kind, TreeEntryKind::Link);
         assert_eq!(link.size, Some(9));
@@ -378,7 +410,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("deps"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(deps.len(), 1);
         assert_eq!(deps[0].kind, TreeEntryKind::Submodule);
         assert_eq!(deps[0].size, None);
@@ -430,7 +463,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("odd"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         let mut listed = names(&odd);
         listed.sort_unstable();
         let mut expected = names_in.to_vec();
@@ -453,7 +487,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("-dir"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(names(&dir), ["x.txt"]);
     }
 
@@ -652,7 +687,12 @@ mod tests {
             Err(GitError::InvalidArgument(_))
         ));
 
-        let top = f.cli().tree_list(&f.repo, &shown, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &shown, &root())
+            .await
+            .unwrap()
+            .entries;
         assert_eq!(names(&top), ["README.md", "x.txt"]);
         assert_eq!(top[1].size, Some(6));
         let blob = f.cli().file_at(&f.repo, &shown, &x).await.unwrap();
@@ -675,7 +715,12 @@ mod tests {
         )
         .unwrap();
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         assert_eq!(names(&top), ["README.md", "gone.txt", "kept.txt"]);
         assert_eq!(top[1].kind, TreeEntryKind::File);
         assert_eq!(top[1].size, None);
@@ -706,7 +751,11 @@ mod tests {
         let cli = GitCli::new(&fake).without_env("GIT_NO_LAZY_FETCH");
         let commit = "0".repeat(40);
 
-        let listed = cli.tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let listed = cli
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         assert!(listed.is_empty());
         cli.file_at(&f.repo, &commit, &RepoPath::new("a.txt"))
             .await
@@ -775,7 +824,12 @@ mod tests {
         // README.md and big.txt.
         assert_eq!(missing().await, 2);
 
-        let top = f.cli().tree_list(&clone, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&clone, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         assert_eq!(names(&top), ["README.md", "big.txt"]);
         assert!(top.iter().all(|e| e.size.is_none()), "{top:?}");
         assert_eq!(missing().await, 2);
@@ -811,18 +865,25 @@ mod tests {
             .tree_list_capped(&f.repo, &commit, &dir, 3)
             .await
             .unwrap();
-        assert_eq!(names(&cut), ["f0.txt", "f1.txt", "f2.txt"]);
+        assert_eq!(names(&cut.entries), ["f0.txt", "f1.txt", "f2.txt"]);
+        assert!(cut.truncated);
+        // A folder with exactly the limit is complete.
         let exact = cli
             .tree_list_capped(&f.repo, &commit, &dir, 5)
             .await
             .unwrap();
-        assert_eq!(exact.len(), 5);
+        assert_eq!(exact.entries.len(), 5);
+        assert!(!exact.truncated);
+        let all = cli.tree_list(&f.repo, &commit, &dir).await.unwrap();
+        assert_eq!(all.entries.len(), 5);
+        assert!(!all.truncated);
 
         let records = collect.0.lock().unwrap();
-        assert_eq!(records.len(), 2);
+        assert_eq!(records.len(), 3);
         // Git was stopped after the limit.
         assert_eq!(records[0].outcome, Outcome::Stopped);
         assert_eq!(records[1].outcome, Outcome::Ok);
+        assert_eq!(records[2].outcome, Outcome::Ok);
     }
 
     #[test]
@@ -858,7 +919,12 @@ mod tests {
             .unwrap();
         let commit = commit_index(&f, "Latin-1 names").await;
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         let dir = top
             .iter()
             .find(|e| e.kind == TreeEntryKind::Folder)
@@ -873,7 +939,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &dir_path)
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(inside.len(), 1);
         assert_eq!(inside[0].path_bytes.as_deref(), Some(raw));
 
@@ -908,7 +975,8 @@ mod tests {
                 .cli()
                 .tree_list(&f.repo, &commit, &RepoPath::new(dir))
                 .await
-                .unwrap();
+                .unwrap()
+                .entries;
             assert_eq!(names(&listed), ["in.txt"], "folder {dir:?}");
             assert_eq!(listed[0].path, format!("{dir}/in.txt"));
             let blob = f
