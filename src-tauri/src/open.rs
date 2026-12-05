@@ -1927,7 +1927,7 @@ mod tests {
                     "{folder} {os:?}: {action:?}"
                 );
                 if folder == "Thing.zzpkg" {
-                    let target = repo.join(folder).canonicalize().unwrap();
+                    let target = canonical_path(&repo.join(folder)).unwrap();
                     assert_eq!(action, Ok(Action::Reveal(target)), "{os:?}");
                 } else {
                     assert!(
