@@ -125,13 +125,13 @@
       <Avatar name={commit.authorName} email={commit.authorEmail} size={36} />
       <div class="head-text">
         <div class="subject-line">
-          <h2 title={message?.subject ?? commit.subject}>{message?.subject ?? commit.subject}</h2>
+          <h2 dir="auto" title={message?.subject ?? commit.subject}>{message?.subject ?? commit.subject}</h2>
           {#if commit.refs.length > 0}
             <div class="refs"><RefBadges refs={commit.refs} /></div>
           {/if}
         </div>
         <p class="meta">
-          <span class="author" title="{commit.authorName} <{commit.authorEmail}>">
+          <span class="author" dir="auto" title="{commit.authorName} <{commit.authorEmail}>">
             {commit.authorName}
           </span>
           <code title={commit.hash}>{shortHash(commit.hash)}</code>
@@ -172,7 +172,7 @@
         <dt>Commit</dt>
         <dd><code class="selectable">{commit.hash}</code></dd>
         <dt>Author</dt>
-        <dd>{commit.authorName} &lt;{commit.authorEmail}&gt; · {formatTime(commit.authorTime)}</dd>
+        <dd dir="auto">{commit.authorName} &lt;{commit.authorEmail}&gt; · {formatTime(commit.authorTime)}</dd>
         {#if hasSeparateCommitter(commit)}
           <dt>Committer</dt>
           <dd>
@@ -201,7 +201,7 @@
       {:else if !details}
         <p class="muted">Loading…</p>
       {:else}
-        <pre class="message selectable">{details.message.trimEnd()}</pre>
+        <pre class="message selectable" dir="auto">{details.message.trimEnd()}</pre>
       {/if}
     </div>
 

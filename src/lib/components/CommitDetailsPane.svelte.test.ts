@@ -91,6 +91,17 @@ describe('CommitDetailsPane header', () => {
     expect(head.textContent).toContain(hash(1).slice(0, 7))
   })
 
+  it('lets the browser pick the text direction of the subject, the author and the message', () => {
+    setup()
+    expect(target.querySelector('h2')?.getAttribute('dir')).toBe('auto')
+    expect(target.querySelector('.head .author')?.getAttribute('dir')).toBe('auto')
+    const authorLine = [...target.querySelectorAll('.commit-tab dd')].find((d) =>
+      d.textContent?.includes('ada@example.invalid'),
+    )
+    expect(authorLine?.getAttribute('dir')).toBe('auto')
+    expect(target.querySelector('.message')?.getAttribute('dir')).toBe('auto')
+  })
+
   it('asks for a commit when none is selected', () => {
     const history = new History('/repo')
     component = mount(CommitDetailsPane, { target, props: { history } })
@@ -463,5 +474,65 @@ describe('File Tree tab', () => {
         'fatal: bad object\nline two',
       ),
     )
+  })
+})
+
+describe('CommitDetailsPane while the history reloads', () => {
+  /** A backend that gives the same two commits again after a reload. */
+  function mockReload() {
+    mockIPC((cmd) => {
+      if (cmd === 'ref_fingerprint') return 'a'
+      if (cmd === 'log_open') return 7
+      if (cmd === 'log_next') return { commits: [commit(1, 2), commit(2)], done: true }
+      if (cmd === 'commit_details') return details(1, ['src/a.ts', 'README.md'])
+      if (cmd === 'commit_file_diff') return { binary: false, truncated: false, hunks: [] }
+      return null
+    })
+  }
+
+  it('keeps the pane, and the focus on a tab', async () => {
+    mockReload()
+    const history = setup()
+    const tab = tabs()[1]
+    tab.focus()
+    const reload = history.reload()
+    flushSync()
+    // The history list is empty now, but the pane and its focused tab are still there.
+    expect(history.commits).toHaveLength(0)
+    expect(tabs()[1]).toBe(tab)
+    expect(document.activeElement).toBe(tab)
+    await reload
+    flushSync()
+    expect(tabs()[1]).toBe(tab)
+    expect(document.activeElement).toBe(tab)
+    expect(target.querySelector('h2')?.textContent).toBe('Subject 1')
+  })
+
+  it('keeps the focus on the file tree', async () => {
+    mockReload()
+    const history = setup()
+    const tree = panel('changes').querySelector<HTMLElement>('[role="tree"]')!
+    tree.focus()
+    const reload = history.reload()
+    flushSync()
+    expect(panel('changes').querySelector('[role="tree"]')).toBe(tree)
+    expect(document.activeElement).toBe(tree)
+    await reload
+    flushSync()
+    expect(panel('changes').querySelector('[role="tree"]')).toBe(tree)
+    expect(document.activeElement).toBe(tree)
+  })
+
+  it('shows the first commit when the selected commit is gone after the reload', async () => {
+    mockIPC((cmd) => {
+      if (cmd === 'ref_fingerprint') return 'a'
+      if (cmd === 'log_open') return 7
+      if (cmd === 'log_next') return { commits: [commit(9)], done: true }
+      if (cmd === 'commit_details') return details(9, ['x.ts'])
+      return null
+    })
+    const history = setup()
+    await history.reload()
+    await vi.waitFor(() => expect(target.querySelector('h2')?.textContent).toBe('Subject 9'))
   })
 })
