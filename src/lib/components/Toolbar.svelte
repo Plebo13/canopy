@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
   import type { Badge } from '../navigation'
   import { shortcutLabel } from '../stores/shortcuts.svelte'
   import type { IconName } from '../icons'
@@ -21,7 +20,7 @@
     onbranch,
     onmore,
     onbranchmenu,
-    end,
+    onopenin,
   }: {
     /** The repository name, shown in the center. */
     name: string
@@ -46,8 +45,8 @@
     onmore: (anchor: HTMLElement) => void
     /** The branch name in the center. The menu opens below the element. */
     onbranchmenu: (anchor: HTMLElement) => void
-    /** A slot at the right end, before More. The "Open in" menu goes here. */
-    end?: Snippet
+    /** The Open in button. The menu opens below the element. */
+    onopenin: (anchor: HTMLElement) => void
   } = $props()
 
   let pushButton: HTMLButtonElement | undefined = $state()
@@ -139,7 +138,15 @@
   </div>
 
   <div class="group right" role="group" aria-label="More actions">
-    {#if end}{@render end()}{/if}
+    <button
+      class="tool"
+      title="Open the repository in the file manager, a terminal or the editor"
+      aria-haspopup="menu"
+      onclick={(event) => onopenin(event.currentTarget as HTMLElement)}
+    >
+      <span class="glyph"><Icon name="external-link" size={20} /></span>
+      <span class="label">Open in</span>
+    </button>
     <button
       class="tool"
       title="More actions"

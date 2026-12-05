@@ -98,7 +98,32 @@ pub(crate) fn host_args<'a>(
     env: impl IntoIterator<Item = (&'a OsStr, Option<&'a OsStr>)>,
     args: &[OsString],
 ) -> Vec<OsString> {
-    let mut out: Vec<OsString> = vec!["--host".into(), "--watch-bus".into()];
+    build_host_args(true, program, cwd, env, args)
+}
+
+/// Like [`host_args`], but without `--watch-bus`: the command on the host
+/// keeps running when `flatpak-spawn` or Canopy exits. For programs that
+/// the user opens, for example a terminal or an editor.
+pub(crate) fn detached_host_args<'a>(
+    program: &Path,
+    cwd: Option<&Path>,
+    env: impl IntoIterator<Item = (&'a OsStr, Option<&'a OsStr>)>,
+    args: &[OsString],
+) -> Vec<OsString> {
+    build_host_args(false, program, cwd, env, args)
+}
+
+fn build_host_args<'a>(
+    watch_bus: bool,
+    program: &Path,
+    cwd: Option<&Path>,
+    env: impl IntoIterator<Item = (&'a OsStr, Option<&'a OsStr>)>,
+    args: &[OsString],
+) -> Vec<OsString> {
+    let mut out: Vec<OsString> = vec!["--host".into()];
+    if watch_bus {
+        out.push("--watch-bus".into());
+    }
     if let Some(dir) = cwd {
         out.push(option("--directory=", dir.as_os_str()));
     }
@@ -202,5 +227,25 @@ mod tests {
     fn has_no_directory_without_cwd() {
         let args = host_args(Path::new("git"), None, [], &["--version".into()]);
         assert_eq!(os(&args), ["--host", "--watch-bus", "git", "--version"]);
+    }
+
+    #[test]
+    fn detached_arguments_do_not_watch_the_bus() {
+        let args = detached_host_args(
+            Path::new("code"),
+            Some(Path::new("/home/ana/repo")),
+            [(OsStr::new("GIT_DIR"), None)],
+            &["/home/ana/repo/a b.txt".into()],
+        );
+        assert_eq!(
+            os(&args),
+            [
+                "--host",
+                "--directory=/home/ana/repo",
+                "--unset-env=GIT_DIR",
+                "code",
+                "/home/ana/repo/a b.txt",
+            ]
+        );
     }
 }

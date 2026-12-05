@@ -70,6 +70,14 @@ Canopy can do these things now:
   for JavaScript, TypeScript, Rust, Python, JSON, CSS, HTML, Markdown, YAML,
   C, C++, Java and Go. Other files show as plain text. Turn it off with
   "Syntax highlighting" in the status bar.
+- Open the repository or a file in other programs. Use **Open in** in the
+  toolbar for the file manager, a terminal or your editor. Right-click a file
+  (or press the Menu key) to show it in the file manager, open it in your
+  editor or open it with the default app of your system. Right-click a
+  worktree in the sidebar to open its folder. Set the terminal command and
+  the editor command in **Settings** in the status bar. The editor entries show
+  only when an editor command is set. Canopy refuses to open a program or a
+  script with the default app. Each start shows in the command log.
 - Show every Git command that Canopy runs in the command log
   (Cmd+Shift+L on macOS, Ctrl+Shift+L on Windows and Linux).
 - Run the primary actions with the keyboard. Press `?` or Cmd+/ (Ctrl+/ on

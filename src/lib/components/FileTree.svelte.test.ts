@@ -227,6 +227,99 @@ describe('FileTree', () => {
     expect(names()).toEqual(['src', 'x.ts', 'a.txt'])
   })
 
+  it('shows the note under a cut folder and describes the folder with it', () => {
+    const { tree, rows } = setup(
+      [
+        { path: 'big', folder: true, truncated: true },
+        { path: 'big/a.ts' },
+        { path: 'ok', folder: true },
+        { path: 'ok/b.ts' },
+      ],
+      { truncatedNote: 'Only the first 50,000 entries are shown.' },
+    )
+    const notes = [...target.querySelectorAll('.note.truncated')]
+    expect(notes).toHaveLength(1)
+    expect(notes[0].textContent).toContain('Only the first 50,000 entries are shown.')
+    const big = rows().find((r) => r.textContent!.includes('big'))!
+    const description = (el: HTMLElement) =>
+      document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent
+    expect(description(big)).toBe('Only the first 50,000 entries are shown.')
+    const ok = rows().find((r) => r.textContent!.includes('ok'))!
+    expect(ok.hasAttribute('aria-describedby')).toBe(false)
+    expect(tree().hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('describes the tree when the top folder is cut, and the keyboard skips the note', () => {
+    const { tree, rows } = setup(
+      [{ path: '', folder: true, truncated: true }, { path: 'a.ts' }, { path: 'b.ts' }],
+      { truncatedNote: 'Cut.' },
+    )
+    expect(document.getElementById(tree().getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Cut.',
+    )
+    expect(target.querySelectorAll('.note.truncated')).toHaveLength(1)
+    press(tree(), 'End')
+    expect(rows()[1].classList.contains('focused')).toBe(true)
+  })
+
+  it('skips the note with the arrow keys, a click and a range selection', () => {
+    const cut: TreeEntry[] = [
+      { path: '-a b#ü', folder: true, truncated: true },
+      { path: '-a b#ü/x.ts' },
+      { path: 'ok', folder: true },
+      { path: 'ok/y.ts' },
+    ]
+    const { state, tree, rows } = setup(cut, { truncatedNote: 'Cut.' })
+    const focusedName = () => target.querySelector('.row.focused .name')?.textContent?.trim()
+    // The folder with special characters in the name has the description too.
+    expect(document.getElementById(rows()[0].getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Cut.',
+    )
+    tree().focus()
+    flushSync()
+    press(tree(), 'ArrowDown')
+    expect(focusedName()).toBe('x.ts')
+    press(tree(), 'ArrowDown')
+    expect(focusedName()).toBe('ok')
+    press(tree(), 'ArrowUp')
+    expect(focusedName()).toBe('x.ts')
+    // Shift+ArrowDown over the note selects the files of `ok` and `x.ts`, nothing more.
+    press(tree(), 'ArrowDown', { shiftKey: true })
+    expect([...state.selected].sort()).toEqual(['-a b#ü/x.ts', 'ok/y.ts'])
+    // A click on the note changes neither the focus nor the selection.
+    const note = target.querySelector<HTMLElement>('.note.truncated')!
+    note.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    flushSync()
+    expect(focusedName()).toBe('ok')
+    expect([...state.selected].sort()).toEqual(['-a b#ü/x.ts', 'ok/y.ts'])
+    // Type-ahead does not land on the note ("C" of "Cut.").
+    press(tree(), 'c')
+    expect(focusedName()).toBe('ok')
+    // ArrowLeft from `x.ts` goes to its folder, over no note.
+    press(tree(), 'ArrowUp')
+    press(tree(), 'ArrowLeft')
+    expect(focusedName()).toBe('-a b#ü')
+  })
+
+  it('removes the note and the description when the cut folder closes', () => {
+    const { tree, rows } = setup(
+      [{ path: 'big', folder: true, truncated: true }, { path: 'big/a.ts' }],
+      { truncatedNote: 'Cut.' },
+    )
+    tree().focus()
+    flushSync()
+    press(tree(), 'Home')
+    press(tree(), 'ArrowLeft')
+    expect(target.querySelector('.note.truncated')).toBeNull()
+    // The folder row still tells a screen reader that the folder is cut.
+    expect(rows()[0].getAttribute('aria-describedby')).not.toBeNull()
+  })
+
+  it('shows no note when no folder is cut', () => {
+    setup(files)
+    expect(target.querySelector('.truncated')).toBeNull()
+  })
+
   it('shows the full error of a failed load and loads again on Retry', () => {
     const onexpand = vi.fn()
     const message = 'fatal: bad object\nerror: could not read tree'
@@ -242,5 +335,109 @@ describe('FileTree', () => {
   it('says so when there are no files', () => {
     setup([], { empty: 'Nothing changed.' })
     expect(target.textContent).toContain('Nothing changed.')
+  })
+
+  describe('context menu', () => {
+    const menuEntries = () => [...document.querySelectorAll('[role="menuitem"]')]
+    const open = vi.fn()
+    const menuItems = (file: FileNode) => [
+      { label: `Open ${file.path}`, action: () => open(file.id) },
+    ]
+    const rightClick = (row: HTMLElement) => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      row.dispatchEvent(event)
+      flushSync()
+      return event
+    }
+
+    /** The focus goes to the folder `src`, then `src/lib`, then the file `src/lib/a.ts`. */
+    const focusFirstFile = (tree: HTMLElement) => {
+      tree.focus()
+      press(tree, 'ArrowDown')
+      press(tree, 'ArrowDown')
+    }
+
+    beforeEach(() => open.mockClear())
+    afterEach(() => document.querySelectorAll('[role="menu"]').forEach((m) => m.remove()))
+
+    it('opens on a right click on a file, selects it, and moves the focus to the tree', () => {
+      const { rows, tree, state } = setup(files, { menuItems })
+      const row = rows().find((r) => r.textContent?.includes('b.ts'))!
+      const event = rightClick(row)
+      expect(event.defaultPrevented).toBe(true)
+      expect(document.querySelector('[role="menu"]')?.getAttribute('aria-label')).toBe(
+        'Actions for src/lib/b.ts',
+      )
+      expect(menuEntries().map((e) => e.textContent?.trim())).toEqual(['Open src/lib/b.ts'])
+      expect([...state.selected]).toEqual(['src/lib/b.ts'])
+      // The tree had the focus, so the menu gives it back there.
+      expect(document.activeElement).not.toBe(document.body)
+      expect(tree()).toBeTruthy()
+    })
+
+    it('keeps a selection of several files when the click is inside it', () => {
+      const { rows, state } = setup(files, { menuItems })
+      state.selected = new Set(['src/lib/a.ts', 'src/lib/b.ts'])
+      flushSync()
+      rightClick(rows().find((r) => r.textContent?.includes('b.ts'))!)
+      expect([...state.selected].sort()).toEqual(['src/lib/a.ts', 'src/lib/b.ts'])
+    })
+
+    it('opens with the Menu key and with Shift+F10 on the focused file', () => {
+      const { tree } = setup(files, { menuItems })
+      tree().focus()
+      focusFirstFile(tree())
+      press(tree(), 'ContextMenu')
+      expect(menuEntries()).toHaveLength(1)
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Escape')
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+      press(tree(), 'F10', { shiftKey: true })
+      expect(menuEntries()).toHaveLength(1)
+    })
+
+    it('runs an entry with Enter, and Escape closes the menu and returns the focus', () => {
+      const { tree } = setup(files, { menuItems })
+      focusFirstFile(tree())
+      press(tree(), 'ContextMenu')
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Escape')
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+      expect(document.activeElement).toBe(tree())
+      press(tree(), 'ContextMenu')
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Enter')
+      expect(open).toHaveBeenCalledExactlyOnceWith('src/lib/a.ts')
+      expect(document.activeElement).toBe(tree())
+    })
+
+    it('keeps the keys of the menu away from the owner of the tree', () => {
+      const { tree } = setup(files, { menuItems })
+      const outer = vi.fn()
+      document.body.addEventListener('keydown', outer)
+      focusFirstFile(tree())
+      press(tree(), 'ContextMenu')
+      outer.mockClear()
+      press(document.querySelector<HTMLElement>('[role="menu"]')!, 'Delete')
+      document.body.removeEventListener('keydown', outer)
+      expect(outer).not.toHaveBeenCalled()
+    })
+
+    it('has no menu on a folder, without menuItems, or with no entries', () => {
+      const { rows } = setup(files, { menuItems })
+      const folder = rows().find((r) => r.getAttribute('aria-expanded') !== null)!
+      expect(rightClick(folder).defaultPrevented).toBe(false)
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+    })
+
+    it('leaves the browser menu alone when there is no menuItems', () => {
+      const { rows } = setup(files)
+      expect(
+        rightClick(rows().find((r) => r.textContent?.includes('b.ts'))!).defaultPrevented,
+      ).toBe(false)
+    })
+
+    it('shows no menu when the callback gives no entries', () => {
+      const { rows } = setup(files, { menuItems: () => [] })
+      rightClick(rows().find((r) => r.textContent?.includes('b.ts'))!)
+      expect(document.querySelector('[role="menu"]')).toBeNull()
+    })
   })
 })

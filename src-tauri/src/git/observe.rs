@@ -1,7 +1,7 @@
 //! Reports every Git process to an observer, for the command log.
 
 use std::borrow::Cow;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Debug;
 use std::path::Path;
 use std::sync::Arc;
@@ -29,9 +29,13 @@ pub struct CommandRecord {
     /// Start time in milliseconds since the Unix epoch.
     pub started_at_ms: u64,
     pub duration_ms: u64,
-    /// The folder Git ran in, if one was given.
+    /// The program, if it is not Git: for example a terminal or an editor
+    /// that the user opened. Not sent for Git commands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    /// The folder the process ran in, if one was given.
     pub cwd: Option<String>,
-    /// The arguments after `git`.
+    /// The arguments after `git`, or after `program` if it is set.
     pub args: Vec<String>,
     /// The command was part of an operation that changes a repository.
     pub mutation: bool,
@@ -71,6 +75,27 @@ impl Recorder {
         args: &[OsString],
         mutation: bool,
     ) -> Self {
+        Self::start_with(observer, None, cwd, args, mutation)
+    }
+
+    /// Starts recording a program that is not Git, for example a terminal
+    /// that the user opens. `args` are the arguments after `program`.
+    pub(crate) fn start_program(
+        observer: &Arc<dyn CommandObserver>,
+        program: &OsStr,
+        cwd: Option<&Path>,
+        args: &[OsString],
+    ) -> Self {
+        Self::start_with(observer, Some(program), cwd, args, false)
+    }
+
+    fn start_with(
+        observer: &Arc<dyn CommandObserver>,
+        program: Option<&OsStr>,
+        cwd: Option<&Path>,
+        args: &[OsString],
+        mutation: bool,
+    ) -> Self {
         let started_at_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
@@ -81,6 +106,7 @@ impl Recorder {
                 id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
                 started_at_ms,
                 duration_ms: 0,
+                program: program.map(|p| mask_secrets(&p.to_string_lossy()).into_owned()),
                 cwd: cwd.map(|p| p.to_string_lossy().into_owned()),
                 args: args
                     .iter()

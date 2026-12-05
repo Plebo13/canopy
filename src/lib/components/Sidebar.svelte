@@ -3,9 +3,11 @@
   import { isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
   import { formatTime } from '../history'
   import { localChangesLabel, type ViewMode } from '../navigation'
+  import { worktreeEntries } from '../openIn'
   import { normalizeSlashes } from '../repos'
   import type { Branches } from '../stores/branches.svelte'
   import type { RepoActions } from '../stores/repoActions.svelte'
+  import { settings } from '../stores/settings.svelte'
   import { shortcutLabel } from '../stores/shortcuts.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import Icon from './Icon.svelte'
@@ -206,6 +208,12 @@
             action: () => actions.onOpenRepository?.(w.path),
             disabled: isThisRepo(w.path),
           },
+          // A missing folder or a bare repository has no files to show.
+          ...worktreeEntries(settings.hasEditor).map(({ label, target }) => ({
+            label,
+            action: () => actions.openIn(target, null, w.path),
+            disabled: w.prunable !== null || w.bare,
+          })),
           {
             label: 'Remove…',
             action: () => actions.removeWorktree(w),

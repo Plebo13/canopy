@@ -44,6 +44,7 @@ pub use file_log::{FileCommit, FileLogPage, FileLogStream};
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogScope, LogStream, RefKind, RefLabel,
 };
+pub(crate) use observe::Recorder;
 pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
 pub use patch::{Direction, HunkRange, HunkSelection, RawPatch};
 pub use path::RepoPath;
@@ -55,7 +56,7 @@ pub use status::{
     BranchStatus, ConflictKind, EntryKind, EntryState, MAX_STATUS_ENTRIES, Status, StatusEntry,
     StatusParser,
 };
-pub use tree_at::{FileBlob, MAX_FILE_AT_BYTES, TreeEntry, TreeEntryKind};
+pub use tree_at::{FileBlob, MAX_FILE_AT_BYTES, TreeEntry, TreeEntryKind, TreeListing};
 pub use version::{GitInfo, GitVersion, MIN_GIT_VERSION, parse_version};
 pub use worktree::{DiffSide, HeadInfo, ResetPreview, Sequence, untracked_file_diff};
 

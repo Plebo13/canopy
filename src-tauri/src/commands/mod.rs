@@ -8,6 +8,7 @@ pub mod config;
 pub mod files;
 pub mod git;
 pub mod history;
+pub mod open;
 pub mod operations;
 pub mod remote;
 pub mod repos;

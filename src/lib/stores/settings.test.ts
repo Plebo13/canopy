@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyTheme, loadSyntaxHighlighting, loadTheme, settings } from './settings.svelte'
+import {
+  applyTheme,
+  loadCommand,
+  loadSyntaxHighlighting,
+  loadTheme,
+  settings,
+  settingsDialog,
+} from './settings.svelte'
 
 const { setTheme, getCurrentWindow } = vi.hoisted(() => {
   const setTheme = vi.fn()
@@ -179,5 +186,76 @@ describe('syntax highlighting setting', () => {
     expect(settings.syntaxHighlighting).toBe(false)
     setItem.mockRestore()
     settings.syntaxHighlighting = true
+  })
+})
+
+describe('Open in settings', () => {
+  const TERMINAL = 'canopy.terminalCommand'
+  const EDITOR = 'canopy.editorCommand'
+
+  beforeEach(() => {
+    localStorage.clear()
+    settings.terminalCommand = ''
+    settings.editorCommand = ''
+  })
+
+  it('has no command by default', () => {
+    expect(loadCommand(TERMINAL)).toBe('')
+    expect(loadCommand(EDITOR)).toBe('')
+    expect(settings.terminalCommand).toBe('')
+    expect(settings.editorCommand).toBe('')
+    expect(settings.hasEditor).toBe(false)
+  })
+
+  it('saves the commands as typed', () => {
+    settings.terminalCommand = 'wezterm start --cwd .'
+    settings.editorCommand = 'code --reuse-window '
+    expect(localStorage.getItem(TERMINAL)).toBe('wezterm start --cwd .')
+    // A space at the end is kept, so the user can type on.
+    expect(localStorage.getItem(EDITOR)).toBe('code --reuse-window ')
+    expect(settings.editorCommand).toBe('code --reuse-window ')
+  })
+
+  it('loads the saved commands', () => {
+    localStorage.setItem(TERMINAL, 'kitty')
+    localStorage.setItem(EDITOR, 'subl')
+    expect(loadCommand(TERMINAL)).toBe('kitty')
+    expect(loadCommand(EDITOR)).toBe('subl')
+  })
+
+  it('shows the editor entries only when an editor command is set', () => {
+    settings.editorCommand = 'code'
+    expect(settings.hasEditor).toBe(true)
+    settings.editorCommand = ''
+    expect(settings.hasEditor).toBe(false)
+    // Spaces alone are no command.
+    settings.editorCommand = '   '
+    expect(settings.hasEditor).toBe(false)
+    expect(localStorage.getItem(EDITOR)).toBeNull()
+  })
+
+  it('removes the saved value when the command is emptied', () => {
+    settings.terminalCommand = 'kitty'
+    settings.terminalCommand = ''
+    expect(localStorage.getItem(TERMINAL)).toBeNull()
+  })
+
+  it('keeps the commands for the session when storage fails', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    settings.editorCommand = 'code'
+    expect(settings.editorCommand).toBe('code')
+    expect(settings.hasEditor).toBe(true)
+    setItem.mockRestore()
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied')
+    })
+    expect(loadCommand(EDITOR)).toBe('')
+    getItem.mockRestore()
+  })
+
+  it('has a dialog state that starts closed', () => {
+    expect(settingsDialog.open).toBe(false)
   })
 })

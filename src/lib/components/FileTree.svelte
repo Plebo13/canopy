@@ -24,6 +24,7 @@
     type TreeRow,
   } from '../fileTree'
   import { visibleRange } from '../history'
+  import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import Icon from './Icon.svelte'
 
   let {
@@ -34,8 +35,10 @@
     defaultExpanded = true,
     showModeToggle = true,
     empty = 'No files.',
+    truncatedNote = 'This folder shows only some of its entries.',
     focusId = null,
     rowActions,
+    menuItems,
     onexpand,
     ontoggle,
     onopen,
@@ -55,6 +58,8 @@
     showModeToggle?: boolean
     /** Text for a tree without files. */
     empty?: string
+    /** Text of the note under a folder entry that has `truncated` set. */
+    truncatedNote?: string
     /**
      * The id of a file that the caller wants focused, for example after a refresh. The tree
      * moves its focus there when this value changes. It does not change the selection.
@@ -62,6 +67,11 @@
     focusId?: string | null
     /** Buttons at the end of a file or folder row. They show on hover and on the focused row. */
     rowActions?: Snippet<[TreeNode]>
+    /**
+     * The entries of the context menu of a file. The menu opens on right click, on the
+     * Menu key and on Shift+F10. A file without entries has no menu.
+     */
+    menuItems?: (file: FileNode) => MenuItem[]
     /** A folder that is not loaded was expanded. Load its children, then update `entries`. */
     onexpand?: (folderPath: string) => void
     /** The user opened or closed a folder. For callers that keep the open folders. */
@@ -75,11 +85,14 @@
   /** Row height in pixels. It matches `--row-height`; the virtual list needs the number. */
   const ROW_HEIGHT = 24
   const idPrefix = `tree-${Math.random().toString(36).slice(2)}-`
+  /** The id of the hidden text that describes a folder with a `truncated` note. */
+  const noteId = idPrefix + 'truncated'
   const isMac = navigator.userAgent.includes('Mac')
 
   let viewport: HTMLDivElement | undefined = $state()
   let scrollTop = $state(0)
   let height = $state(0)
+  let menu = $state.raw<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null)
   let focusKey: string | null = $state(null)
   let anchorKey: string | null = $state(null)
   /** Folders the user opened or closed. Other folders follow `defaultExpanded`. */
@@ -211,6 +224,33 @@
     else onopen?.(row.node)
   }
 
+  /** Opens the context menu of a file row at the place `x`, `y`. */
+  function openMenu(index: number, x: number, y: number): boolean {
+    const row = rows[index]
+    if (!menuItems || row?.kind !== 'file') return false
+    const items = menuItems(row.node)
+    if (items.length === 0) return false
+    menu = { items, x, y, label: `Actions for ${row.node.path}` }
+    return true
+  }
+
+  function onContextMenu(event: MouseEvent) {
+    const el = (event.target as HTMLElement).closest<HTMLElement>('[data-index]')
+    if (!el) return
+    const index = Number(el.dataset.index)
+    // The menu takes the focus from here, and gives it back to the tree.
+    viewport?.focus()
+    const row = rows[index]
+    // A right click inside a selection keeps it. Outside, it selects the file, as a click does.
+    if (row?.kind === 'file' && menuItems)
+      moveTo(index, selected.has(row.node.id) ? 'none' : 'single')
+    if (openMenu(index, event.clientX, event.clientY)) event.preventDefault()
+  }
+
+  function closeMenu() {
+    menu = null
+  }
+
   let typed = ''
   let typedTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -225,6 +265,15 @@
     const go = (index: number, step: 1 | -1) => {
       event.preventDefault()
       moveTo(focusable(Math.max(0, Math.min(rows.length - 1, index)), step), how)
+    }
+
+    // The Menu key and Shift+F10 open the menu of the focused file.
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      const rect = document.getElementById(idPrefix + focusedIndex)?.getBoundingClientRect()
+      if (openMenu(focusedIndex, rect ? rect.left + 40 : 0, rect ? rect.bottom : 0)) {
+        event.preventDefault()
+      }
+      return
     }
 
     switch (event.key) {
@@ -338,6 +387,9 @@
   {#if rows.length === 0}
     <p class="empty">{empty}</p>
   {:else}
+    {#if root.truncated || entries.some((entry) => entry.truncated)}
+      <span id={noteId} class="visually-hidden">{truncatedNote}</span>
+    {/if}
     <!-- The role is `tree` or `listbox`, both interactive. Svelte cannot see this for a dynamic role. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
@@ -346,12 +398,14 @@
       tabindex="0"
       aria-label={label}
       aria-multiselectable="true"
+      aria-describedby={root.truncated ? noteId : undefined}
       aria-activedescendant={focusedIndex >= 0 ? idPrefix + focusedIndex : undefined}
       bind:this={viewport}
       bind:clientHeight={height}
       onscroll={() => (scrollTop = viewport?.scrollTop ?? 0)}
       onclick={onClick}
       ondblclick={onDblClick}
+      oncontextmenu={onContextMenu}
       onkeydown={onKeydown}
       onfocus={onFocus}
     >
@@ -382,6 +436,19 @@
               <span class="message" title={row.folder.error}>{row.folder.error}</span>
               <button type="button" tabindex="-1">Retry</button>
             </div>
+          {:else if row.kind === 'truncated'}
+            <!-- The folder row (or the tree) has this text as its description. -->
+            <div
+              class="row note truncated"
+              aria-hidden="true"
+              data-index={index}
+              style:top="{index * ROW_HEIGHT}px"
+              style:height="{ROW_HEIGHT}px"
+              style:padding-inline-start="calc(var(--space-2) + {row.depth} * var(--row-indent) + 16px)"
+            >
+              <Icon name="circle-alert" size={14} />
+              <span class="message" title={truncatedNote}>{truncatedNote}</span>
+            </div>
           {:else}
             {@const state = rowState(row)}
             {@const node = row.node}
@@ -397,6 +464,7 @@
               aria-posinset={row.pos.index}
               aria-setsize={row.pos.size}
               aria-expanded={row.kind === 'folder' ? row.expanded : undefined}
+              aria-describedby={row.kind === 'folder' && row.node.truncated ? noteId : undefined}
               aria-busy={row.kind === 'folder' &&
               row.expanded &&
               !row.node.loaded &&
@@ -452,6 +520,9 @@
     {#if loadError}
       <pre class="load-error" role="alert">{loadError}</pre>
     {/if}
+  {/if}
+  {#if menu}
+    <ContextMenu items={menu.items} x={menu.x} y={menu.y} label={menu.label} onclose={closeMenu} />
   {/if}
 </div>
 
@@ -657,6 +728,15 @@
     .spinner {
       animation: none;
     }
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .empty {

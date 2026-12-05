@@ -364,9 +364,13 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       editor, for a fixed set of languages. A setting turns it off.
 - [x] File tree at a commit (moved from "Later", decision 13): browse the
       folders of a commit, open a file, then History or Blame.
-- [ ] Open in (decision 13): open the repo or a file in the file manager, a
+- [x] Open in (decision 13): open the repo or a file in the file manager, a
       terminal, the user's editor or the default program. No shell. Each
-      program start shows in the command log.
+      program start shows in the command log. The toolbar has an "Open in"
+      menu. Files (Changes view, commit details) and worktrees have context
+      menu entries. The terminal command and the editor command are in the
+      settings dialog; without an editor command, the editor entries are
+      hidden.
 
 Acceptance: every item has unit or integration tests (see each issue). QA
 does an end-to-end check by hand with a merge conflict in 3 files (diff3

@@ -2,14 +2,17 @@ import type { Refs } from '../api/branches'
 import { errorCode, errorMessage } from '../api/git'
 import { continueSequence } from '../api/files'
 import * as ops from '../api/operations'
+import { openIn, type OpenTarget } from '../api/open'
 import type { ApplyOutcome, ResetMode, Sequence, StashEntry, Worktree } from '../api/operations'
 import * as remote from '../api/remote'
 import { cancelOperation, newOpId } from '../api/worktree'
 import { errorHint } from '../changes'
+import { commandFor } from '../openIn'
 import { confirm } from './confirm.svelte'
 import { watchProgress } from '../progress'
 import { credentials } from './credentials.svelte'
 import { prompt } from './prompt.svelte'
+import { settings } from './settings.svelte'
 
 /** No progress for this long, and no prompt open: Git may wait for input Canopy cannot show. */
 export const STALL_MS = 60_000
@@ -26,6 +29,8 @@ export interface ActionError {
   message: string
   hint: string | null
 }
+
+const OPEN_ERROR = 'Could not open'
 
 const SEQUENCE_NAMES: Record<Sequence, string> = {
   merge: 'merge',
@@ -364,6 +369,24 @@ export class RepoActions {
 
   async pruneWorktrees(): Promise<void> {
     await this.run('Pruning worktrees', 'Prune failed', () => ops.pruneWorktrees(this.repo))
+  }
+
+  // ---- Open in ----
+
+  /**
+   * Opens the repository, or `path` in it, in another program with the user's
+   * commands from the settings. `repo` is another folder for a worktree. A
+   * failure shows with the full message from the backend. This is not a Git
+   * operation, so it neither blocks the other actions nor refreshes anything.
+   */
+  async openIn(target: OpenTarget, path: string | null = null, repo = this.repo): Promise<void> {
+    try {
+      await openIn(repo, target, path, commandFor(target, settings))
+      // The message of an earlier try is out of date now. Other errors stay.
+      if (this.error?.title === OPEN_ERROR) this.error = null
+    } catch (err) {
+      this.error = { title: OPEN_ERROR, message: errorMessage(err), hint: null }
+    }
   }
 
   // ---- Running ----

@@ -19,14 +19,18 @@ const folder = (path: string): TreeEntry => ({
 type Tree = Record<string, TreeEntry[]>
 
 /** The trees by commit. A commit that has no entry for a folder lists it as empty. */
-function mockBackend(trees: Record<string, Tree>, fail: Record<string, string> = {}) {
+function mockBackend(
+  trees: Record<string, Tree>,
+  fail: Record<string, string> = {},
+  cut: string[] = [],
+) {
   const calls: { cmd: string; commit: string; path: string }[] = []
   mockIPC((cmd, args) => {
     const a = args as { commit: string; dir?: string; path?: string }
     if (cmd === 'tree_list') {
       calls.push({ cmd, commit: a.commit, path: a.dir! })
       if (fail[a.dir!]) throw new Error(fail[a.dir!])
-      return trees[a.commit]?.[a.dir!] ?? []
+      return { entries: trees[a.commit]?.[a.dir!] ?? [], truncated: cut.includes(a.dir!) }
     }
     if (cmd === 'file_at') {
       calls.push({ cmd, commit: a.commit, path: a.path! })
@@ -284,7 +288,10 @@ describe('TreeAt', () => {
       const a = args as { commit: string }
       if (cmd === 'tree_list') {
         if (a.commit === 'slow') await gate
-        return [{ name: a.commit, path: a.commit, kind: 'file', size: 1 }]
+        return {
+          entries: [{ name: a.commit, path: a.commit, kind: 'file', size: 1 }],
+          truncated: false,
+        }
       }
       return null
     })
@@ -302,7 +309,10 @@ describe('TreeAt', () => {
     const seen: unknown[] = []
     mockIPC((cmd, args) => {
       if (cmd === 'tree_list') {
-        return [{ name: '�', path: '�', pathBytes: [255], kind: 'file', size: 1 }]
+        return {
+          entries: [{ name: '�', path: '�', pathBytes: [255], kind: 'file', size: 1 }],
+          truncated: false,
+        }
       }
       if (cmd === 'file_at') {
         seen.push((args as { pathBytes: unknown }).pathBytes)
@@ -320,3 +330,101 @@ describe('TreeAt', () => {
 
 /** Lets pending promises settle. */
 const vi_flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe('TreeAt with a folder that Git cut at 50,000 entries', () => {
+  const tree: Tree = {
+    '': [folder('big'), folder('small'), file('README.md')],
+    big: [file('big/a.ts')],
+    small: [file('small/a.ts')],
+  }
+  const flagOf = (store: TreeAt, path: string) =>
+    store.entries.find((e) => e.path === path)?.truncated
+
+  it('marks the cut folder and not a normal one', async () => {
+    mockBackend({ c1: tree }, {}, ['big'])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder('big')
+    await store.loadFolder('small')
+    expect(flagOf(store, 'big')).toBe(true)
+    expect(flagOf(store, 'small')).toBeUndefined()
+  })
+
+  it('marks the top folder with an entry for the path ""', async () => {
+    mockBackend({ c1: tree }, {}, [''])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    expect(store.entries).toContainEqual({ path: '', folder: true, truncated: true })
+  })
+
+  it('does not mark a folder that is not loaded yet', async () => {
+    mockBackend({ c1: tree }, {}, ['big'])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    expect(flagOf(store, 'big')).toBeUndefined()
+  })
+
+  it('keeps the mark when the lists come from the cache', async () => {
+    const calls = mockBackend({ c1: tree, c2: tree }, {}, ['big'])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder('big')
+    store.setExpanded('big', true)
+    await store.show('c2')
+    expect(flagOf(store, 'big')).toBe(true)
+    // Back to c1: all lists come from the cache.
+    const before = calls.length
+    await store.show('c1')
+    expect(flagOf(store, 'big')).toBe(true)
+    expect(calls.length).toBe(before)
+  })
+
+  it('keeps the mark when one folder loads again from the cache', async () => {
+    const calls = mockBackend({ c1: tree }, {}, ['big'])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder('big')
+    await store.loadFolder('big')
+    expect(listCalls(calls)).toEqual(['c1:', 'c1:big'])
+    expect(flagOf(store, 'big')).toBe(true)
+  })
+
+  it('drops the mark when the next commit lists the folder in full', async () => {
+    // `big` is cut in c1 only.
+    mockIPC((cmd, args) => {
+      const a = args as { commit: string; dir: string }
+      if (cmd !== 'tree_list') return null
+      return { entries: tree[a.dir] ?? [], truncated: a.commit === 'c1' && a.dir === 'big' }
+    })
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder('big')
+    store.setExpanded('big', true)
+    expect(flagOf(store, 'big')).toBe(true)
+    await store.show('c2')
+    expect(flagOf(store, 'big')).toBeUndefined()
+    // Back to c1 from the cache: the mark comes back.
+    await store.show('c1')
+    expect(flagOf(store, 'big')).toBe(true)
+  })
+
+  it('marks a cut folder with spaces, "#" and non-ASCII characters in the path', async () => {
+    const odd = '-a b#ü'
+    mockBackend({ c1: { '': [folder(odd)], [odd]: [file(`${odd}/x.ts`)] } }, {}, [odd])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder(odd)
+    expect(flagOf(store, odd)).toBe(true)
+  })
+
+  it('does not mark a folder with exactly 50,000 entries', async () => {
+    // The backend sends `truncated: false` for it. The flag follows the backend.
+    const entries = Array.from({ length: 50_000 }, (_, i) => file(`big/f${i}`))
+    mockBackend({ c1: { '': [folder('big')], big: entries } })
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder('big')
+    expect(store.entries.filter((e) => e.path.startsWith('big/'))).toHaveLength(50_000)
+    expect(flagOf(store, 'big')).toBeUndefined()
+  })
+})

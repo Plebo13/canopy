@@ -9,9 +9,12 @@ export function quoteArg(arg: string): string {
   return `'${arg.replaceAll("'", `'\\''`)}'`
 }
 
-/** The command as a line the user can copy, for example `git commit -m 'a b'`. */
-export function commandLine(args: string[]): string {
-  return ['git', ...args.map(quoteArg)].join(' ')
+/**
+ * The command as a line the user can copy, for example `git commit -m 'a b'`.
+ * `program` is set for programs that are not Git ("Open in").
+ */
+export function commandLine(args: string[], program?: string): string {
+  return [program === undefined ? 'git' : quoteArg(program), ...args.map(quoteArg)].join(' ')
 }
 
 /** Adds `item` at the start and keeps at most `max` items. Returns a new array. */

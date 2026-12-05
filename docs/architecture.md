@@ -120,6 +120,8 @@ starts `git`:
 - Credentials in URLs are masked before the record leaves the Git layer
   (`mask_secrets`). For `http` and `https`, a user name without a password is
   masked too, because tokens are often given as the user name.
+- "Open in" also reports each program that it starts (see "Open in"). These
+  records have a `program` field. Git records do not have it.
 - The app sends each record as the Tauri event `git-command`. The frontend
   keeps the last 1000 records in memory. Nothing is written to disk.
 - The pane opens with Cmd/Ctrl+Shift+L or the button in the status bar.
@@ -250,7 +252,10 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   tags are told apart without guessing. The result does not depend on the
   user's `log.decorate` setting.
 - Values from the UI that go to Git as revisions (commit hashes) must be
-  hexadecimal. This stops them from being read as options.
+  full hexadecimal hashes: 40 digits (SHA-1) or 64 digits (SHA-256). This
+  stops them from being read as options. Git reads an abbreviated hash as a
+  ref name first, so a tag named like a short hash could show a different
+  commit. Canopy refuses abbreviated hashes for this reason.
 - Commit details show the changes against the first parent. Merges are shown
   like that too. At most 5000 files are listed.
 - The list renders only the visible rows (`CommitList.svelte`). It loads the
@@ -556,15 +561,29 @@ server on `127.0.0.1`. No test reaches the internet.
   `git ls-tree -z --long --full-tree <commit> -- <dir>/` (no path for the
   top folder). The UI loads a folder only when the user opens it, so a
   large repository is not read at once. Entries come in Git's tree order.
+- Canopy reads the entries one by one and keeps at most 50,000 of one
+  folder. Then it stops Git, and the command log shows `ls-tree` as
+  stopped. The result is `{ entries, truncated }`. `truncated` is true only
+  if the folder has more than 50,000 entries; a folder with exactly 50,000
+  entries is complete. The File Tree tab keeps the flag for each loaded
+  folder (also in the list cache) and shows the note "Only the first 50,000
+  entries are shown." after the last entry of that folder.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
-  (a gitlink, mode `160000`). Files and links have a size; folders and
-  submodules do not.
+  (a gitlink, mode `160000`). Files and links usually have a size; folders
+  and submodules do not.
+- The size of a file or link can be missing (`size: null`). This occurs
+  when the object is not in the repository, for example in a partial
+  clone. Git then prints `BAD` as the size; the folder still lists.
+- `ls-tree` runs with `GIT_NO_LAZY_FETCH=1`. In a partial clone, Git then
+  does not download missing blobs from the remote only to get their sizes.
+  Git 2.44 and later read this variable; older Git ignores it.
 - `file_at` runs `git cat-file blob <commit>:<path>`. Canopy reads at most
   one byte more than 5 MB, then stops Git. For a larger file, `truncated` is set,
   there is no text, and `git cat-file -s` gives the size. A file with a NUL
   byte in its first 8000 bytes, or one that is not UTF-8, is binary and has
   no text. Line endings stay as they are in the commit.
-- `commit` must be a hexadecimal object ID. A hash has no colon, so Git
+- `commit` must be a full hexadecimal hash (40 or 64 digits), never an
+  abbreviated hash (see "Commit history" above). A hash has no colon, so Git
   splits `<commit>:<path>` at the first colon, and no argument can start
   with `-`. Paths come after `--` and are literal (`GIT_LITERAL_PATHSPECS`).
 - The parser reads the `-z` output, so names with newlines, tabs, `#` or a
@@ -705,6 +724,160 @@ Lezer parsers that CodeMirror 6 uses (`@codemirror/language`,
 - When stderr is empty, a failed command shows stdout (for example
   "nothing to commit" from `git revert --continue`).
 
+### Open in
+
+`open_in(repo, target, path, command)` opens the repository or a file in
+another program (`src-tauri/src/open.rs`). The scope rule in `AGENTS.md`
+applies: Canopy starts only programs that the user or the OS chose, never
+through a shell, and each start shows in the command log.
+
+| Target        | Without `path`              | With `path`                                |
+| ------------- | --------------------------- | ------------------------------------------ |
+| `fileManager` | Opens the repo folder (1)   | Selects the file or folder                 |
+| `terminal`    | Terminal in the repo folder | Terminal in the folder of the file         |
+| `editor`      | `<command> <repo>`          | `<command> <file>`                         |
+| `defaultApp`  | Opens the repo folder       | Opens the file with the OS default program |
+
+(1) On macOS, the file manager selects the repo folder in its parent folder.
+It does not open the folder. `/usr/bin/open` starts a folder that is a
+bundle (for example `Tool.app` or `x.prefPane`), and a clone of
+`https://host/x/Tool.app.git` gets the folder `Tool.app`. Git sets no
+quarantine flag, so Gatekeeper does not check it. A fixed list cannot know
+all bundle types, so macOS always selects. On Windows and Linux, a repo
+folder with a type from `EXECUTABLE_TYPES` is selected too, as a second
+guard.
+
+- File manager and default program use the Rust functions of
+  `tauri-plugin-opener` (`reveal_item_in_dir`, `open_path`). The plugin is
+  not registered and the capabilities give no `opener` permission, so the
+  web view cannot open paths or URLs itself. On Linux, "select the file"
+  uses `org.freedesktop.FileManager1`. If that fails (for example in the
+  Flatpak), it opens the folder through the OpenURI portal.
+- The default program does not open files that the OS would run. The UI
+  shows an error that tells the user to use the file manager. Canopy refuses:
+  - Files and folders of a type in `EXECUTABLE_TYPES` (any case):
+    programs, scripts, installers and links. For example Windows `.exe`,
+    `.bat`, `.ps1`, `.py`, `.msh`, `.library-ms`, `.msix`, `.wsb`; macOS
+    `.app`, `.command`, `.prefPane`, `.kext`, `.mobileconfig`; Linux
+    `.desktop`, `.sh`, `.run`, `.flatpakref`.
+  - On Windows, also each type in `PATHEXT`.
+  - On macOS and Linux, a file with any execute bit, whatever its name.
+    Git keeps this bit (mode 100755), so a cloned repository can set it,
+    and macOS runs such a file in Terminal when it opens it.
+- `command` is the user's setting from the frontend: the editor command
+  (required for `editor`) or the terminal command (optional for
+  `terminal`). It is ignored for the other targets. The backend does not
+  store it.
+
+Paths:
+
+- `repo` and `path` are made canonical (symbolic links and `..` resolved).
+  `repo` must contain `.git` (a folder, or a file for a linked worktree).
+  `path` is relative to `repo` and must exist and be inside it after this.
+  So `..` and symbolic links out of the repository are refused.
+- The program gets the canonical, absolute path as one argument. An
+  absolute path never starts with `-`; a second check refuses an argument
+  that does.
+
+Commands from a setting:
+
+- The command is split once into program and arguments
+  (`split_command`). Spaces and tabs separate arguments. `'...'` and
+  `"..."` keep spaces in one argument. There is no escape character, so
+  Windows paths with `\` work. Nothing else is special: no variables,
+  globs, `;` or pipes.
+- The program must be a name or an absolute path. A relative path (`./x`,
+  `bin/x`) is refused, because it would be found in the repository. A name
+  is searched only in the absolute folders of `PATH`, so `.` in `PATH`
+  cannot find a program in the repository. On Windows the extensions of
+  `PATHEXT` are tried (for example `code.cmd`). A program inside the
+  repository is refused.
+- A program that starts with `-` is refused. In the Flatpak,
+  `flatpak-spawn` would read it as its own option.
+- The error for a quote that is not closed does not contain the command,
+  because the command can contain a secret and the error goes to the log.
+- The editor gets the path as the last argument. A terminal command gets no
+  extra argument: it runs in the folder. For terminals that need the folder
+  as an argument, the user can write `.`, for example
+  `wezterm start --cwd .`.
+
+Default terminals:
+
+- macOS: `/usr/bin/open -a /System/Applications/Utilities/Terminal.app --
+  <dir>`. If that app does not exist, `/Applications/Utilities/Terminal.app`.
+  Canopy uses the full path, not the name `Terminal`.
+- Windows: `wt -d <dir>`. If `wt` is not found, or the folder contains `;`
+  (which `wt` reads as its own separator), `%SystemRoot%\System32\cmd.exe`
+  in the folder, in a new console window. Canopy does not search `PATH` for
+  `cmd`.
+- Linux: the first found of `x-terminal-emulator`, `gnome-terminal`,
+  `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `xterm`, in the folder.
+- As for a command from a setting, a default terminal inside the repository
+  is refused.
+
+Processes:
+
+- Programs start without a shell, with stdin, stdout and stderr closed. On
+  macOS and Linux they get their own process group. On Windows, terminals
+  get a new console window and other programs get none (so `code.cmd` does
+  not show a console). Canopy waits for the process in a background thread,
+  so no zombie stays, but it never stops the process.
+- On Windows, an editor that resolves to `.cmd` or `.bat` runs through
+  `cmd.exe /c` inside Rust std. This is safe only with Rust 1.77.2 or later
+  (CVE-2024-24576: std escapes the arguments for `cmd.exe`). Canopy sets
+  `rust-version = "1.90"`.
+- The tests use a fake `Launcher`. No test starts a terminal or an editor.
+
+Flatpak:
+
+- Terminal and editor run on the host as
+  `flatpak-spawn --host --directory=<dir> <program> <args>`, without
+  `--watch-bus`, so the program keeps running when Canopy exits.
+- A name in a command goes to the host unchanged. The host finds it in its
+  `PATH`. Canopy cannot see the host folders, so it does not check the name.
+- To find a default terminal, Canopy runs
+  `flatpak-spawn --host test -x /usr/bin/<name>` for each name in the list.
+  These checks show in the command log too.
+- File manager and default program use the portals from the sandbox.
+
+Command log:
+
+- Each start is one record with `program`, `cwd` and `args`, after the same
+  masking as Git records. `ok` means that the program started; Canopy does
+  not wait for it to end. A program that cannot start is `notStarted`, with
+  the reason in `stderr`.
+- File manager and default program are OS calls, not processes. The log
+  shows them as `reveal <path>` and `open <path>`.
+- In the Flatpak, the log shows the host program, not `flatpak-spawn`.
+
+Limit: the backend cannot check that `command` really comes from the
+user's setting. A changed web view could ask for any program on the
+user's system. It cannot run a program from the repository or use a shell.
+
+Frontend:
+
+- `settings.terminalCommand` and `settings.editorCommand`
+  (`src/lib/stores/settings.svelte.ts`) are kept in local storage
+  (`canopy.terminalCommand`, `canopy.editorCommand`) as typed. The settings
+  dialog (`SettingsDialog.svelte`, opened from the status bar) edits them.
+  An empty value is removed. `settings.hasEditor` is true when the editor
+  command is not empty. The Editor entries of all menus show only then.
+- `RepoActions.openIn(target, path, repo)` calls `open_in` and gives the
+  command that goes with the target (`commandFor` in `src/lib/openIn.ts`:
+  the editor command for `editor`, the terminal command for `terminal`,
+  nothing for the others). It is not a Git action: it does not set `busy`.
+  If it fails, the error bar of the repository shows the full message of
+  the backend.
+- The menus are built by `repoEntries` (toolbar), `fileMenuItems` (files) and
+  `worktreeEntries` (worktrees) in `src/lib/openIn.ts`. The file manager
+  label is "Finder" (macOS), "Explorer" (Windows) or "File manager".
+- `FileTree` has the prop `menuItems(file)`. It opens `ContextMenu` on right
+  click, on the Menu key and on Shift+F10. A right click inside a selection
+  keeps the selection. `ContextMenu` stops the keydown events that it gets,
+  so a key like Delete does not reach the owner of the tree. The Changes
+  view turns the entries off for a deleted file. The trees of the commit
+  details open the file in the working tree, not the version of the commit.
+
 ### Reads
 
 Reads use the `git` CLI for now. On a repository with 54,000 commits and a
@@ -724,6 +897,7 @@ src-tauri/
   src/repos/      Repository list and open tabs, saved as JSON (no Tauri imports)
   src/commands/   Tauri command handlers (thin)
   src/state.rs    State shared by the commands
+  src/open.rs     "Open in": path check, command splitting, program starts
   capabilities/   Tauri permission sets
 src/
   lib/api/        Typed wrappers around `invoke`
