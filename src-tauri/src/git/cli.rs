@@ -466,6 +466,20 @@ impl GitProcess {
         Ok(self.stdout.read_until(delimiter, buf).await?)
     }
 
+    /// Like [`read_until`](Self::read_until), but reads at most `limit` bytes
+    /// of this one record. If the record is longer, `buf` holds `limit` bytes
+    /// that do not end with `delimiter`; the caller must stop Git (drop the
+    /// process). Memory use is bounded by `limit`, not by Git's output.
+    pub async fn read_until_limit(
+        &mut self,
+        delimiter: u8,
+        buf: &mut Vec<u8>,
+        limit: usize,
+    ) -> Result<usize, GitError> {
+        let mut record = (&mut self.stdout).take(limit as u64);
+        Ok(record.read_until(delimiter, buf).await?)
+    }
+
     /// Reads stdout into `buf` until the output ends or `buf` holds `limit`
     /// bytes. Returns the number of bytes read. Git can have more output
     /// when `buf` is full; drop the process to stop it.
@@ -855,6 +869,34 @@ mod observer_tests {
         drop(process);
         let records = collect.0.lock().unwrap();
         assert_eq!(records[0].outcome, Outcome::Stopped);
+    }
+
+    #[tokio::test]
+    async fn read_until_limit_reads_at_most_the_limit() {
+        // `git --version` writes one line: "git version X.Y.Z\n".
+        let git = GitCli::default();
+        let mut process = git.spawn(None, ["--version"]).unwrap();
+        let mut buf = Vec::new();
+        let read = process.read_until_limit(b'\n', &mut buf, 5).await.unwrap();
+        assert_eq!(read, 5);
+        assert_eq!(buf, b"git v");
+        // The next call continues after the cut and finds the delimiter.
+        buf.clear();
+        let read = process
+            .read_until_limit(b'\n', &mut buf, 1024)
+            .await
+            .unwrap();
+        assert_eq!(read, buf.len());
+        assert!(buf.starts_with(b"ersion "), "{buf:?}");
+        assert_eq!(buf.last(), Some(&b'\n'));
+        // At the end of the output it reads nothing.
+        buf.clear();
+        let read = process
+            .read_until_limit(b'\n', &mut buf, 1024)
+            .await
+            .unwrap();
+        assert_eq!(read, 0);
+        assert!(buf.is_empty());
     }
 
     #[tokio::test]

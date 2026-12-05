@@ -605,6 +605,9 @@ server on `127.0.0.1`. No test reaches the internet.
   entries is complete. The File Tree tab keeps the flag for each loaded
   folder (also in the list cache) and shows the note "Only the first 50,000
   entries are shown." after the last entry of that folder.
+- One entry (one `ls-tree` record) is at most 64 KiB. A longer entry is an
+  error, and Canopy stops Git. An error text shows at most the first 200
+  bytes of the entry.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
   (a gitlink, mode `160000`). Files and links usually have a size; folders
   and submodules do not.
