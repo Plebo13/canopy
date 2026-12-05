@@ -13,7 +13,7 @@
   $effect(() => {
     if (!dialog) return
     if (settingsDialog.open && !dialog.open) {
-      openModal(dialog)
+      openModal(dialog, settingsDialog.opener)
       first?.focus()
     } else if (!settingsDialog.open && dialog.open) {
       dialog.close()
