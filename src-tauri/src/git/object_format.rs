@@ -89,8 +89,9 @@ impl GitCli {
         Ok(format)
     }
 
-    /// Sets the cached hash algorithm, for tests with a fake Git.
-    #[cfg(test)]
+    /// Sets the cached hash algorithm, for tests with a fake Git. Those
+    /// tests run on Unix only (they use a shell script).
+    #[cfg(all(test, unix))]
     pub(super) fn set_object_format(&self, repo: &Path, format: ObjectFormat) {
         self.object_formats.set(repo, format);
     }
