@@ -9,7 +9,6 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::conflict::{BINARY_CHECK_BYTES, is_binary};
-use super::log::validate_full_object_id;
 use super::{GitCli, GitError, RepoPath};
 
 /// Larger files are not loaded; [`FileBlob::truncated`] is set.
@@ -113,7 +112,7 @@ impl GitCli {
         max_entries: usize,
         max_record: usize,
     ) -> Result<TreeListing, GitError> {
-        validate_full_object_id(commit)?;
+        self.validate_object_id(repo, commit).await?;
         let mut args: Vec<OsString> = ["ls-tree", "-z", "--long", "--full-tree", commit, "--"]
             .into_iter()
             .map(OsString::from)
@@ -176,7 +175,7 @@ impl GitCli {
         // A full hash is never read as a ref name. It has no colon, so Git
         // splits `<commit>:<path>` at the first colon, and the argument
         // cannot start with `-`.
-        validate_full_object_id(commit)?;
+        self.validate_object_id(repo, commit).await?;
         let mut spec = OsString::from(commit);
         spec.push(":");
         spec.push(path.to_os()?);
@@ -607,8 +606,12 @@ mod tests {
         let commit = f
             .commit(&[("src/a.txt", "a\n"), ("big.txt", &over)], "Files")
             .await;
+        // The first check of a repository reads its hash algorithm. Do that
+        // before the log starts, so it holds only the reads under test.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
-        let cli = f.cli().with_observer(collect.clone());
+        let cli = cli.with_observer(collect.clone());
 
         cli.tree_list(&f.repo, &commit, &RepoPath::new("src"))
             .await
@@ -786,6 +789,8 @@ mod tests {
             ),
         );
         let cli = GitCli::new(&fake).without_env("GIT_NO_LAZY_FETCH");
+        // The fake Git cannot print the hash algorithm.
+        cli.set_object_format(&f.repo, crate::git::ObjectFormat::Sha1);
         let commit = "0".repeat(40);
 
         let listed = cli
@@ -895,8 +900,12 @@ mod tests {
             .collect();
         let commit = f.commit(&refs, "Five files").await;
         let dir = RepoPath::new("dir");
+        // The first check of a repository reads its hash algorithm. Do that
+        // before the log starts, so it holds only the reads under test.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
-        let cli = f.cli().with_observer(collect.clone());
+        let cli = cli.with_observer(collect.clone());
 
         let cut = cli
             .tree_list_capped(&f.repo, &commit, &dir, 3, MAX_TREE_RECORD_BYTES)

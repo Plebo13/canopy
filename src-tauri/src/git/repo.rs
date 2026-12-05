@@ -119,7 +119,7 @@ impl GitCli {
         {
             Ok(out) => {
                 let hash = out.stdout_string()?.trim().to_owned();
-                super::log::validate_full_object_id(&hash)?;
+                self.validate_object_id(repo, &hash).await?;
                 Ok(Some(hash))
             }
             // The operation ended between the two calls.

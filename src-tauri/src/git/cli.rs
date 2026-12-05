@@ -32,6 +32,9 @@ pub struct GitCli {
     /// Canopy runs in a Flatpak: Git runs on the host through
     /// `flatpak-spawn --host` (see [`flatpak`]).
     on_host: bool,
+    /// Hash algorithm by repository path (see [`super::object_format`]).
+    /// All copies of this value share it.
+    pub(super) object_formats: Arc<super::object_format::ObjectFormats>,
 }
 
 /// Captured output of a successful Git invocation.
@@ -63,6 +66,7 @@ impl GitCli {
             observer: None,
             mutation: false,
             on_host: false,
+            object_formats: Arc::default(),
         }
     }
 
