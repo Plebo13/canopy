@@ -949,8 +949,11 @@ mod tests {
         )
         .await;
         let commit = commit_index(&f, "Long name").await;
+        // Read the object format first, so the command log only has `ls-tree`.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
-        let cli = f.cli().with_observer(collect.clone());
+        let cli = cli.with_observer(collect.clone());
 
         // The limit of the product is 64 KiB.
         let err = cli.tree_list(&f.repo, &commit, &root()).await.unwrap_err();
