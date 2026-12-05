@@ -4,12 +4,13 @@ import { errorCode, errorMessage } from '../api/git'
 import * as ops from '../api/operations'
 import {
   buildRows,
-  DEFAULT_COLLAPSED,
   type Extras,
   isParent,
+  loadCollapsed,
   remoteCheckout,
   type ParentRow,
   type Row,
+  saveCollapsed,
 } from '../branches'
 import { keySet, toggleKey } from '../changes'
 import { cancelOperation, newOpId } from '../api/worktree'
@@ -32,7 +33,7 @@ export class Branches {
   busyLabel = $state<string | null>(null)
 
   filter = $state('')
-  collapsed = $state.raw<ReadonlySet<string>>(keySet(DEFAULT_COLLAPSED))
+  collapsed = $state.raw<ReadonlySet<string>>(keySet())
   focusedKey = $state<string | null>(null)
 
   extras = $state.raw<Extras>({ stashes: [], worktrees: [] })
@@ -48,6 +49,7 @@ export class Branches {
 
   constructor(repo: string) {
     this.repo = repo
+    this.collapsed = loadCollapsed(repo)
   }
 
   async refresh(): Promise<void> {
@@ -73,6 +75,7 @@ export class Branches {
 
   toggle(row: ParentRow): void {
     this.collapsed = toggleKey(this.collapsed, row.key)
+    saveCollapsed(this.repo, this.collapsed)
   }
 
   isOpen(row: ParentRow): boolean {

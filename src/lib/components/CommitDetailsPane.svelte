@@ -8,6 +8,7 @@
   import type { DetailsTab, History } from '../stores/history.svelte'
   import { settings } from '../stores/settings.svelte'
   import { TreeAt } from '../stores/treeAt.svelte'
+  import { TRUNCATED_NOTE } from '../treeAt'
   import Avatar from './Avatar.svelte'
   import DiffView from './DiffView.svelte'
   import FileBlobView from './FileBlobView.svelte'
@@ -282,6 +283,7 @@
               defaultExpanded={false}
               focusId={treeAt.selectedPath}
               empty="This commit has no files."
+              truncatedNote={TRUNCATED_NOTE}
               menuItems={fileMenu}
               onexpand={(dir) => void treeAt.loadFolder(dir)}
               ontoggle={(dir, expanded) => treeAt.setExpanded(dir, expanded)}

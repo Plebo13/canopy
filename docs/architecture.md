@@ -228,6 +228,13 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   `--track` or `--no-track`.
 - The sidebar is one ARIA tree with one focus stop. Long lists show 500 rows
   each; the filter finds the rest.
+- `buildRows` (`src/lib/branches.ts`) groups local and remote branch names
+  into folders at every `/`. The cap of 500 applies to the branches of a list
+  before the grouping. A folder key is `folder:<list>:<path>`; Git does not
+  allow `:` in ref names, so keys of different lists cannot collide. A branch
+  and a folder can have the same name; their keys differ. The collapsed keys
+  of a repository are saved in `localStorage`. The filter matches the full
+  branch name and opens all folders.
 
 ### Commit history
 
@@ -565,7 +572,9 @@ server on `127.0.0.1`. No test reaches the internet.
   folder. Then it stops Git, and the command log shows `ls-tree` as
   stopped. The result is `{ entries, truncated }`. `truncated` is true only
   if the folder has more than 50,000 entries; a folder with exactly 50,000
-  entries is complete.
+  entries is complete. The File Tree tab keeps the flag for each loaded
+  folder (also in the list cache) and shows the note "Only the first 50,000
+  entries are shown." after the last entry of that folder.
 - One entry (one `ls-tree` record) is at most 64 KiB. A longer entry is an
   error, and Canopy stops Git. An error text shows at most the first 200
   bytes of the entry.

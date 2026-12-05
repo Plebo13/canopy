@@ -57,7 +57,10 @@ async function answer(ok: boolean): Promise<string> {
   return title
 }
 
-afterEach(() => clearMocks())
+afterEach(() => {
+  clearMocks()
+  localStorage.clear()
+})
 
 describe('Branches.delete', () => {
   it('deletes a merged branch after one confirmation', async () => {
@@ -117,5 +120,27 @@ describe('Branches.checkoutRemote', () => {
 
     const call = calls.find((c) => c.cmd === 'checkout_remote_branch')
     expect(call?.args).toMatchObject({ remoteRef: 'refs/remotes/origin/wip', local: 'wip' })
+  })
+})
+
+describe('Branches.toggle', () => {
+  it('saves the collapsed folders and restores them in a new tab', async () => {
+    mockBackend(0)
+    const first = new Branches('/repo')
+    await first.refresh()
+    const folder = first.rows.find((r) => r.kind === 'folder')
+    expect(folder?.key).toBe('folder:branches:feature')
+    if (folder?.kind !== 'folder') throw new Error('no folder row')
+    expect(first.isOpen(folder)).toBe(true)
+    first.toggle(folder)
+    expect(first.isOpen(folder)).toBe(false)
+    expect(first.rows.some((r) => r.key === 'branch:refs/heads/feature/ü')).toBe(false)
+
+    const second = new Branches('/repo')
+    await second.refresh()
+    expect(second.collapsed.has('folder:branches:feature')).toBe(true)
+    expect(second.rows.some((r) => r.key === 'branch:refs/heads/feature/ü')).toBe(false)
+    // Another repository is not affected.
+    expect(new Branches('/other').collapsed.has('folder:branches:feature')).toBe(false)
   })
 })
