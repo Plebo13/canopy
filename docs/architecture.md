@@ -565,7 +565,9 @@ server on `127.0.0.1`. No test reaches the internet.
   folder. Then it stops Git, and the command log shows `ls-tree` as
   stopped. The result is `{ entries, truncated }`. `truncated` is true only
   if the folder has more than 50,000 entries; a folder with exactly 50,000
-  entries is complete.
+  entries is complete. The File Tree tab keeps the flag for each loaded
+  folder (also in the list cache) and shows the note "Only the first 50,000
+  entries are shown." after the last entry of that folder.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
   (a gitlink, mode `160000`). Files and links usually have a size; folders
   and submodules do not.

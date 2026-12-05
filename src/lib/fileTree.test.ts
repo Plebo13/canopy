@@ -309,3 +309,38 @@ describe('status mapping', () => {
     expect(fromChangeKind('renamed')).toBe('renamed')
   })
 })
+
+describe('truncated folders', () => {
+  it('adds a note row after the last child of a cut folder', () => {
+    const root = buildTree([
+      { path: 'big', folder: true, truncated: true },
+      { path: 'big/a.ts' },
+      { path: 'big/b.ts' },
+      { path: 'z.ts' },
+    ])
+    const rows = flattenTree(root, () => true)
+    expect(rows.map((r) => r.kind)).toEqual(['folder', 'file', 'file', 'truncated', 'file'])
+    expect(rows[3]).toMatchObject({ kind: 'truncated', depth: 1 })
+  })
+
+  it('adds the note of the top folder at the end', () => {
+    const root = buildTree([{ path: '', folder: true, truncated: true }, { path: 'a.ts' }])
+    const rows = flattenTree(root, () => true)
+    expect(rows.map((r) => r.kind)).toEqual(['file', 'truncated'])
+    expect(rows[1]).toMatchObject({ depth: 0 })
+  })
+
+  it('adds no note for a normal folder or a collapsed one', () => {
+    const root = buildTree([
+      { path: 'big', folder: true, truncated: true },
+      { path: 'big/a.ts' },
+      { path: 'ok', folder: true },
+      { path: 'ok/a.ts' },
+    ])
+    expect(flattenTree(root, (f) => f.path === 'ok').map((r) => r.kind)).toEqual([
+      'folder',
+      'folder',
+      'file',
+    ])
+  })
+})

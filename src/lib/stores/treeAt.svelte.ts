@@ -1,6 +1,12 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { errorMessage } from '../api/git'
-import { fileAt, treeList, type FileBlob, type TreeEntry as CommitEntry } from '../api/history'
+import {
+  fileAt,
+  treeList,
+  type FileBlob,
+  type TreeEntry as CommitEntry,
+  type TreeListing,
+} from '../api/history'
 import type { TreeEntry } from '../fileTree'
 import { LruCache } from '../lru'
 import { ancestors, depthOf, toTreeEntries } from '../treeAt'
@@ -39,11 +45,13 @@ export class TreeAt {
   readonly repo: string
   /** The loaded folders of the shown commit, by path. */
   private lists = new SvelteMap<string, CommitEntry[]>()
+  /** The loaded folders that Git cut at 50,000 entries, by path. `''` is the top folder. */
+  private cut = new SvelteSet<string>()
   private errors = new SvelteMap<string, string>()
   private byPath = new SvelteMap<string, CommitEntry>()
   /** The folders the user has open. They stay open when the commit changes. */
   private expanded = new SvelteSet<string>()
-  private listCache = new LruCache<string, CommitEntry[]>(LIST_CACHE_SIZE)
+  private listCache = new LruCache<string, TreeListing>(LIST_CACHE_SIZE)
   private blobCache = new LruCache<string, FileBlob>(BLOB_CACHE_SIZE)
   private generation = 0
   private blobGeneration = 0
@@ -61,11 +69,13 @@ export class TreeAt {
     this.error = null
 
     const lists = new SvelteMap<string, CommitEntry[]>()
+    const cut = new SvelteSet<string>()
     const errors = new SvelteMap<string, string>()
     const byPath = new SvelteMap<string, CommitEntry>()
-    const put = (dir: string, list: CommitEntry[]) => {
-      lists.set(dir, list)
-      for (const entry of list) byPath.set(entry.path, entry)
+    const put = (dir: string, { entries, truncated }: TreeListing) => {
+      lists.set(dir, entries)
+      if (truncated) cut.add(dir)
+      for (const entry of entries) byPath.set(entry.path, entry)
     }
     const get = (dir: string) => this.fetchList(commit, dir, byPath.get(dir)?.pathBytes)
 
@@ -101,9 +111,10 @@ export class TreeAt {
     }
 
     this.lists = lists
+    this.cut = cut
     this.errors = errors
     this.byPath = byPath
-    this.entries = toTreeEntries(lists, errors)
+    this.entries = toTreeEntries(lists, errors, cut)
     this.loading = false
     this.keepSelection()
   }
@@ -114,16 +125,22 @@ export class TreeAt {
     if (commit === null) return
     const generation = this.generation
     try {
-      const list = await this.fetchList(commit, dir, this.byPath.get(dir)?.pathBytes)
+      const { entries, truncated } = await this.fetchList(
+        commit,
+        dir,
+        this.byPath.get(dir)?.pathBytes,
+      )
       if (generation !== this.generation) return
-      this.lists.set(dir, list)
-      for (const entry of list) this.byPath.set(entry.path, entry)
+      this.lists.set(dir, entries)
+      if (truncated) this.cut.add(dir)
+      else this.cut.delete(dir)
+      for (const entry of entries) this.byPath.set(entry.path, entry)
       this.errors.delete(dir)
     } catch (err) {
       if (generation !== this.generation) return
       this.errors.set(dir, errorMessage(err))
     }
-    this.entries = toTreeEntries(this.lists, this.errors)
+    this.entries = toTreeEntries(this.lists, this.errors, this.cut)
   }
 
   /** Records that the user opened or closed a folder. */
@@ -169,15 +186,14 @@ export class TreeAt {
     commit: string,
     dir: string,
     dirBytes: number[] | undefined,
-  ): Promise<CommitEntry[]> {
+  ): Promise<TreeListing> {
     const key = `${commit}\0${dir}`
     const hit = this.listCache.get(key)
     if (hit) return hit
-    // `treeList` also says if a folder was cut at 50,000 entries. The UI does not show
-    // this yet.
-    const { entries } = await treeList(this.repo, commit, dir, dirBytes)
-    this.listCache.set(key, entries)
-    return entries
+    // The cache keeps the whole listing, so a folder that was cut stays marked as cut.
+    const listing = await treeList(this.repo, commit, dir, dirBytes)
+    this.listCache.set(key, listing)
+    return listing
   }
 
   private async loadBlob(): Promise<void> {

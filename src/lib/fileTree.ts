@@ -23,6 +23,11 @@ export interface TreeEntry {
   loaded?: boolean
   /** For a folder entry: the message of a failed load, shown in the tree. */
   error?: string | null
+  /**
+   * For a folder entry: the folder has more entries than the list shows. The tree adds a
+   * note after the last child. A folder entry with the path `''` stands for the top folder.
+   */
+  truncated?: boolean
 }
 
 export interface FileNode {
@@ -47,6 +52,8 @@ export interface FolderNode {
   /** False until the children arrive. The tree then shows a loading row. */
   loaded: boolean
   error: string | null
+  /** The children are only the first part of the folder. */
+  truncated: boolean
 }
 
 export type TreeNode = FileNode | FolderNode
@@ -83,6 +90,7 @@ export function buildTree(entries: readonly TreeEntry[]): FolderNode {
     children: [],
     loaded: true,
     error: null,
+    truncated: false,
   }
   // One map for all folders, so a lookup costs one step and not one per level.
   const folders = new Map<string, FolderNode>([['', root]])
@@ -94,7 +102,15 @@ export function buildTree(entries: readonly TreeEntry[]): FolderNode {
       key = key === '' ? name : `${key}/${name}`
       let folder = folders.get(key)
       if (!folder) {
-        folder = { kind: 'folder', name, path: key, children: [], loaded: true, error: null }
+        folder = {
+          kind: 'folder',
+          name,
+          path: key,
+          children: [],
+          loaded: true,
+          error: null,
+          truncated: false,
+        }
         folders.set(key, folder)
         parent.children.push(folder)
       }
@@ -105,11 +121,16 @@ export function buildTree(entries: readonly TreeEntry[]): FolderNode {
 
   for (const entry of entries) {
     const segments = splitPath(entry.path)
-    if (segments.length === 0) continue
+    if (segments.length === 0) {
+      // Only the top folder has no name. Other entries without a path are ignored.
+      if (entry.folder) root.truncated = entry.truncated === true
+      continue
+    }
     if (entry.folder) {
       const folder = folderAt(segments)
       folder.loaded = entry.loaded !== false
       folder.error = entry.error ?? null
+      folder.truncated = entry.truncated === true
       continue
     }
     const name = segments[segments.length - 1]
@@ -174,6 +195,7 @@ export type TreeRow =
   | { kind: 'file'; key: string; node: FileNode; depth: number; pos: Pos }
   | { kind: 'loading'; key: string; folder: FolderNode; depth: number }
   | { kind: 'error'; key: string; folder: FolderNode; depth: number }
+  | { kind: 'truncated'; key: string; folder: FolderNode; depth: number }
 
 /** Position among the siblings, for `aria-posinset` and `aria-setsize`. */
 export interface Pos {
@@ -190,7 +212,8 @@ export const fileKey = (id: string) => `f:${id}`
 
 /**
  * The rows to show, in order. A folder is expanded when `isExpanded` says so. An expanded
- * folder that is not loaded gets a loading row (or an error row after a failed load).
+ * folder that is not loaded gets a loading row (or an error row after a failed load). A
+ * truncated folder gets a note row after its last child, also the top folder.
  */
 export function flattenTree(
   root: FolderNode,
@@ -218,6 +241,9 @@ export function flattenTree(
         visit(child, depth + 1)
       }
     })
+    if (folder.truncated) {
+      rows.push({ kind: 'truncated', key: `t:${folder.path}`, folder, depth })
+    }
   }
   visit(root, 0)
   return rows

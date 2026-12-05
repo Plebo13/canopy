@@ -31,6 +31,26 @@ describe('depthOf', () => {
   })
 })
 
+describe('toTreeEntries with truncated folders', () => {
+  it('marks loaded folders that are cut, and the top folder', () => {
+    const lists = new Map([
+      ['', [folder('big'), folder('other')]],
+      ['big', [file('big/a.ts')]],
+    ])
+    const entries = toTreeEntries(lists, new Map(), new Set(['', 'big', 'other']))
+    expect(entries).toContainEqual({ path: '', folder: true, truncated: true })
+    expect(entries).toContainEqual({
+      path: 'big',
+      folder: true,
+      loaded: true,
+      error: null,
+      truncated: true,
+    })
+    // `other` is not loaded, so there is nothing to mark.
+    expect(entries).toContainEqual({ path: 'other', folder: true, loaded: false, error: null })
+  })
+})
+
 describe('toTreeEntries', () => {
   it('marks folders that are not listed yet as not loaded', () => {
     const lists = new Map([['', [folder('src'), file('README.md')]]])

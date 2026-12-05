@@ -17,16 +17,23 @@ export function ancestors(path: string | null): string[] {
 /** The number of folders above a path. The top folder (`''`) has depth 0. */
 export const depthOf = (dir: string) => (dir === '' ? 0 : dir.split('/').length)
 
+/** The note for a folder that Git listed only in part (see `TreeListing.truncated`). */
+export const TRUNCATED_NOTE = 'Only the first 50,000 entries are shown.'
+
 /**
  * The entries for `FileTree`. `lists` has the loaded folders by path. A folder that is
  * not in `lists` stays unloaded and loads when the user opens it. `errors` has the full
- * message of a failed load by folder path. Links and submodules show as files.
+ * message of a failed load by folder path. `truncated` has the paths of the folders that
+ * are cut (`''` is the top folder). Links and submodules show as files.
  */
 export function toTreeEntries(
   lists: ReadonlyMap<string, readonly CommitEntry[]>,
   errors: ReadonlyMap<string, string>,
+  truncated: ReadonlySet<string> = new Set(),
 ): TreeEntry[] {
   const out: TreeEntry[] = []
+  // The top folder has no entry in a list, so it gets its own.
+  if (truncated.has('') && lists.has('')) out.push({ path: '', folder: true, truncated: true })
   for (const list of lists.values()) {
     for (const entry of list) {
       if (entry.kind === 'folder') {
@@ -35,6 +42,7 @@ export function toTreeEntries(
           folder: true,
           loaded: lists.has(entry.path),
           error: errors.get(entry.path) ?? null,
+          ...(lists.has(entry.path) && truncated.has(entry.path) ? { truncated: true } : {}),
         })
       } else {
         out.push({ path: entry.path })
