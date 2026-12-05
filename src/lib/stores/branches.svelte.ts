@@ -74,13 +74,23 @@ export class Branches {
 
   // ---- Tree ----
 
+  /** A filter is set. Every list and folder shows open then, and none can be toggled. */
+  get filtering(): boolean {
+    return this.filter.trim() !== ''
+  }
+
+  /**
+   * Opens or closes a list or a folder, and saves it. While a filter is set, everything shows
+   * open and nothing changes on screen, so the saved state is left alone.
+   */
   toggle(row: ParentRow): void {
+    if (this.filtering) return
     this.collapsed = toggleKey(this.collapsed, row.key)
     saveCollapsed(this.repo, this.collapsed, this.refs ? folderKeys(this.refs) : undefined)
   }
 
   isOpen(row: ParentRow): boolean {
-    return this.filter.trim() !== '' || !this.collapsed.has(row.key)
+    return this.filtering || !this.collapsed.has(row.key)
   }
 
   focus(key: string): void {

@@ -304,7 +304,8 @@
         break
       case 'ArrowLeft':
         event.preventDefault()
-        if (isParent(row) && branches.isOpen(row)) branches.toggle(row)
+        // With a filter, everything is open and stays so: Left moves to the parent, as on a leaf.
+        if (isParent(row) && branches.isOpen(row) && !branches.filtering) branches.toggle(row)
         else if (parentIndex(rows, index) !== -1) select(parentIndex(rows, index))
         break
       case 'Enter':

@@ -226,4 +226,57 @@ describe('Sidebar folders: QA edge cases', () => {
     expect(item('w')).toBeUndefined()
     expect(item('x')!.getAttribute('aria-expanded')).toBe('false')
   })
+
+  it('does not change the saved folder state while a filter is set', () => {
+    const { tree, item, press, branches } = setup()
+    const before = new Set(branches.collapsed)
+    branches.filter = 'renovate'
+    flushSync()
+    tree.focus()
+    branches.focus('folder:branches:renovate')
+    flushSync()
+
+    // Left, Enter and a click on the arrow have no effect on screen, and not on the saved state.
+    press('ArrowLeft')
+    expect(branches.collapsed).toEqual(before)
+    press('Enter')
+    expect(branches.collapsed).toEqual(before)
+    item('renovate')!.querySelector<HTMLElement>('.twisty')!.click()
+    flushSync()
+    expect(branches.collapsed).toEqual(before)
+    expect(localStorage.getItem('canopy.sidebar.collapsed./repo')).toBeNull()
+
+    // After Escape the user sees the state that they had before.
+    branches.filter = ''
+    flushSync()
+    expect(item('renovate')!.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('moves Left to the parent row while a filter is set, as on a leaf', () => {
+    const { tree, press, branches } = setup()
+    branches.filter = 'renovate'
+    flushSync()
+    tree.focus()
+    branches.focus('folder:branches:renovate/deps')
+    flushSync()
+    press('ArrowLeft')
+    expect(branches.focusedKey).toBe('folder:branches:renovate')
+  })
+
+  it('does not toggle a section or a remote while a filter is set', () => {
+    const { tree, press, branches } = setup()
+    // `v` matches the tag v1 and the remote branch dev/z.
+    branches.filter = 'v'
+    flushSync()
+    tree.focus()
+    for (const key of ['section:tags', 'remote:origin']) {
+      branches.focus(key)
+      flushSync()
+      expect(branches.focused?.key).toBe(key)
+      press('ArrowLeft')
+      expect(branches.collapsed.has(key)).toBe(false)
+      press('Enter')
+      expect(branches.collapsed.has(key)).toBe(false)
+    }
+  })
 })
