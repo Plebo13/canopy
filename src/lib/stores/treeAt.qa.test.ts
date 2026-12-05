@@ -13,9 +13,11 @@ const d = (path: string): TreeEntry => ({ name: path, path, kind: 'folder', size
 
 afterEach(() => clearMocks())
 
+/** The answer of `tree_list`. */
+const list = (entries: unknown[]) => ({ entries, truncated: false })
+
 describe('TreeAt (QA probes)', () => {
-  // Known bug (QA CAN-83): fails until `show` retries the same commit after an error.
-  it.fails('Retry after a failed commit change loads the commit again', async () => {
+  it('Retry after a failed commit change loads the commit again', async () => {
     let fail = false
     const calls: string[] = []
     mockIPC((cmd, args) => {
@@ -23,7 +25,7 @@ describe('TreeAt (QA probes)', () => {
       const a = args as { commit: string; dir: string }
       calls.push(`${a.commit}:${a.dir}`)
       if (a.commit === 'c2' && fail) throw new Error('fatal: bad object c2')
-      return [f(`${a.commit}.txt`)]
+      return list([f(`${a.commit}.txt`)])
     })
     const store = new TreeAt('/repo')
     await store.show('c1')
@@ -44,9 +46,9 @@ describe('TreeAt (QA probes)', () => {
     mockIPC(async (cmd, args) => {
       if (cmd !== 'tree_list') return null
       const a = args as { commit: string; dir: string }
-      if (a.dir === '') return [d('src')]
+      if (a.dir === '') return list([d('src')])
       if (a.commit === 'c1') await gate
-      return [f(`src/${a.commit}.txt`)]
+      return list([f(`src/${a.commit}.txt`)])
     })
     const store = new TreeAt('/repo')
     await store.show('c1')
@@ -64,7 +66,7 @@ describe('TreeAt (QA probes)', () => {
     mockIPC((cmd, args) => {
       const a = args as { dir?: string; path?: string }
       if (cmd === 'tree_list')
-        return a.dir === '' ? [d('Über'), ...names.slice(0, 3).map(f)] : [f(names[3])]
+        return list(a.dir === '' ? [d('Über'), ...names.slice(0, 3).map(f)] : [f(names[3])])
       if (cmd === 'file_at') {
         seen.push(a.path!)
         return { text: 'x', binary: false, size: 1, truncated: false }
@@ -84,7 +86,7 @@ describe('TreeAt (QA probes)', () => {
     const seen: string[] = []
     mockIPC((cmd, args) => {
       const a = args as { path?: string }
-      if (cmd === 'tree_list') return [{ name: 'l', path: 'l', kind: 'link', size: 9 }]
+      if (cmd === 'tree_list') return list([{ name: 'l', path: 'l', kind: 'link', size: 9 }])
       if (cmd === 'file_at') {
         seen.push(a.path!)
         return { text: '../../etc', binary: false, size: 9, truncated: false }
@@ -106,7 +108,7 @@ describe('TreeAt (QA probes)', () => {
       const a = args as { commit: string; path?: string }
       if (cmd === 'tree_list') {
         if (a.commit === 'c2') await gate
-        return [f('a.txt')]
+        return list([f('a.txt')])
       }
       if (cmd === 'file_at')
         return { text: `${a.commit}`, binary: false, size: 2, truncated: false }
