@@ -35,6 +35,7 @@
     defaultExpanded = true,
     showModeToggle = true,
     empty = 'No files.',
+    truncatedNote = 'This folder shows only some of its entries.',
     focusId = null,
     rowActions,
     menuItems,
@@ -57,6 +58,8 @@
     showModeToggle?: boolean
     /** Text for a tree without files. */
     empty?: string
+    /** Text of the note under a folder entry that has `truncated` set. */
+    truncatedNote?: string
     /**
      * The id of a file that the caller wants focused, for example after a refresh. The tree
      * moves its focus there when this value changes. It does not change the selection.
@@ -82,6 +85,8 @@
   /** Row height in pixels. It matches `--row-height`; the virtual list needs the number. */
   const ROW_HEIGHT = 24
   const idPrefix = `tree-${Math.random().toString(36).slice(2)}-`
+  /** The id of the hidden text that describes a folder with a `truncated` note. */
+  const noteId = idPrefix + 'truncated'
   const isMac = navigator.userAgent.includes('Mac')
 
   let viewport: HTMLDivElement | undefined = $state()
@@ -382,6 +387,9 @@
   {#if rows.length === 0}
     <p class="empty">{empty}</p>
   {:else}
+    {#if root.truncated || entries.some((entry) => entry.truncated)}
+      <span id={noteId} class="visually-hidden">{truncatedNote}</span>
+    {/if}
     <!-- The role is `tree` or `listbox`, both interactive. Svelte cannot see this for a dynamic role. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
@@ -390,6 +398,7 @@
       tabindex="0"
       aria-label={label}
       aria-multiselectable="true"
+      aria-describedby={root.truncated ? noteId : undefined}
       aria-activedescendant={focusedIndex >= 0 ? idPrefix + focusedIndex : undefined}
       bind:this={viewport}
       bind:clientHeight={height}
@@ -427,6 +436,19 @@
               <span class="message" title={row.folder.error}>{row.folder.error}</span>
               <button type="button" tabindex="-1">Retry</button>
             </div>
+          {:else if row.kind === 'truncated'}
+            <!-- The folder row (or the tree) has this text as its description. -->
+            <div
+              class="row note truncated"
+              aria-hidden="true"
+              data-index={index}
+              style:top="{index * ROW_HEIGHT}px"
+              style:height="{ROW_HEIGHT}px"
+              style:padding-inline-start="calc(var(--space-2) + {row.depth} * var(--row-indent) + 16px)"
+            >
+              <Icon name="circle-alert" size={14} />
+              <span class="message" title={truncatedNote}>{truncatedNote}</span>
+            </div>
           {:else}
             {@const state = rowState(row)}
             {@const node = row.node}
@@ -442,6 +464,7 @@
               aria-posinset={row.pos.index}
               aria-setsize={row.pos.size}
               aria-expanded={row.kind === 'folder' ? row.expanded : undefined}
+              aria-describedby={row.kind === 'folder' && row.node.truncated ? noteId : undefined}
               aria-busy={row.kind === 'folder' &&
               row.expanded &&
               !row.node.loaded &&
@@ -705,6 +728,15 @@
     .spinner {
       animation: none;
     }
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .empty {

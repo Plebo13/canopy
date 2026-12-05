@@ -227,6 +227,46 @@ describe('FileTree', () => {
     expect(names()).toEqual(['src', 'x.ts', 'a.txt'])
   })
 
+  it('shows the note under a cut folder and describes the folder with it', () => {
+    const { tree, rows } = setup(
+      [
+        { path: 'big', folder: true, truncated: true },
+        { path: 'big/a.ts' },
+        { path: 'ok', folder: true },
+        { path: 'ok/b.ts' },
+      ],
+      { truncatedNote: 'Only the first 50,000 entries are shown.' },
+    )
+    const notes = [...target.querySelectorAll('.note.truncated')]
+    expect(notes).toHaveLength(1)
+    expect(notes[0].textContent).toContain('Only the first 50,000 entries are shown.')
+    const big = rows().find((r) => r.textContent!.includes('big'))!
+    const description = (el: HTMLElement) =>
+      document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent
+    expect(description(big)).toBe('Only the first 50,000 entries are shown.')
+    const ok = rows().find((r) => r.textContent!.includes('ok'))!
+    expect(ok.hasAttribute('aria-describedby')).toBe(false)
+    expect(tree().hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('describes the tree when the top folder is cut, and the keyboard skips the note', () => {
+    const { tree, rows } = setup(
+      [{ path: '', folder: true, truncated: true }, { path: 'a.ts' }, { path: 'b.ts' }],
+      { truncatedNote: 'Cut.' },
+    )
+    expect(document.getElementById(tree().getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Cut.',
+    )
+    expect(target.querySelectorAll('.note.truncated')).toHaveLength(1)
+    press(tree(), 'End')
+    expect(rows()[1].classList.contains('focused')).toBe(true)
+  })
+
+  it('shows no note when no folder is cut', () => {
+    setup(files)
+    expect(target.querySelector('.truncated')).toBeNull()
+  })
+
   it('shows the full error of a failed load and loads again on Retry', () => {
     const onexpand = vi.fn()
     const message = 'fatal: bad object\nerror: could not read tree'
