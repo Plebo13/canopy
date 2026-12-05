@@ -566,6 +566,9 @@ server on `127.0.0.1`. No test reaches the internet.
   stopped. The result is `{ entries, truncated }`. `truncated` is true only
   if the folder has more than 50,000 entries; a folder with exactly 50,000
   entries is complete.
+- One entry (one `ls-tree` record) is at most 64 KiB. A longer entry is an
+  error, and Canopy stops Git. An error text shows at most the first 200
+  bytes of the entry.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
   (a gitlink, mode `160000`). Files and links usually have a size; folders
   and submodules do not.

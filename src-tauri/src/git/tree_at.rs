@@ -315,19 +315,28 @@ mod tests {
 
     /// Adds index entries without files in the working tree, so names that
     /// Windows does not allow also work. Each entry is `(mode, object, path)`.
+    /// The entries go to Git's stdin, so a very long path is not limited by
+    /// the length of a command line.
     async fn add_entries(f: &Fixture, entries: &[(&str, &str, &str)]) {
+        let mut input = Vec::new();
         for (mode, object, path) in entries {
-            let info = format!("{mode},{object},{path}");
-            f.git(&[
-                "-c",
-                "core.protectNTFS=false",
-                "update-index",
-                "--add",
-                "--cacheinfo",
-                &info,
-            ])
-            .await;
+            input.extend_from_slice(format!("{mode} {object}\t{path}\0").as_bytes());
         }
+        f.cli()
+            .run_with_input(
+                Some(&f.repo),
+                [
+                    "-c",
+                    "core.protectNTFS=false",
+                    "update-index",
+                    "--add",
+                    "-z",
+                    "--index-info",
+                ],
+                input,
+            )
+            .await
+            .unwrap();
     }
 
     /// Writes `content` as a blob into the object database.
