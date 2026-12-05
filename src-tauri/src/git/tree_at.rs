@@ -9,11 +9,15 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::conflict::{BINARY_CHECK_BYTES, is_binary};
-use super::log::validate_object_id;
+use super::log::validate_full_object_id;
 use super::{GitCli, GitError, RepoPath};
 
 /// Larger files are not loaded; [`FileBlob::truncated`] is set.
 pub const MAX_FILE_AT_BYTES: usize = 5 * 1024 * 1024;
+
+/// [`GitCli::tree_list`] returns at most this many entries of one folder.
+/// If a folder has more, Git is stopped and the list ends at this length.
+pub const MAX_TREE_ENTRIES: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,8 +44,22 @@ pub struct TreeEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path_bytes: Option<Vec<u8>>,
     pub kind: TreeEntryKind,
-    /// Size in bytes for files and links. `None` for folders and submodules.
+    /// Size in bytes for files and links. `None` for folders and submodules,
+    /// and for a file or link whose object is missing (for example in a
+    /// partial clone).
     pub size: Option<u64>,
+}
+
+/// One folder level of a commit, as [`GitCli::tree_list`] returns it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeListing {
+    /// The entries in Git's tree order. At most [`MAX_TREE_ENTRIES`].
+    pub entries: Vec<TreeEntry>,
+    /// The folder has more than [`MAX_TREE_ENTRIES`] entries, and `entries`
+    /// has only the first ones. A folder with exactly that many entries is
+    /// not truncated.
+    pub truncated: bool,
 }
 
 /// The content of one file in a commit.
@@ -63,14 +81,30 @@ pub struct FileBlob {
 impl GitCli {
     /// Lists the entries of the folder `dir` in `commit`, one level only, in
     /// Git's tree order. An empty `dir` is the top folder. A folder that does
-    /// not exist gives an empty list.
+    /// not exist gives an empty list. `commit` must be a full hash.
+    ///
+    /// A folder with more than [`MAX_TREE_ENTRIES`] entries gives only the
+    /// first [`MAX_TREE_ENTRIES`], and [`TreeListing::truncated`] is set. The
+    /// command log shows `ls-tree` as stopped.
     pub async fn tree_list(
         &self,
         repo: &Path,
         commit: &str,
         dir: &RepoPath,
-    ) -> Result<Vec<TreeEntry>, GitError> {
-        validate_object_id(commit)?;
+    ) -> Result<TreeListing, GitError> {
+        self.tree_list_capped(repo, commit, dir, MAX_TREE_ENTRIES)
+            .await
+    }
+
+    /// [`tree_list`](Self::tree_list) with a different limit, for tests.
+    async fn tree_list_capped(
+        &self,
+        repo: &Path,
+        commit: &str,
+        dir: &RepoPath,
+        max_entries: usize,
+    ) -> Result<TreeListing, GitError> {
+        validate_full_object_id(commit)?;
         let mut args: Vec<OsString> = ["ls-tree", "-z", "--long", "--full-tree", commit, "--"]
             .into_iter()
             .map(OsString::from)
@@ -78,25 +112,55 @@ impl GitCli {
         if let Some(dir) = folder_arg(dir)? {
             args.push(dir);
         }
-        let out = self.run(Some(repo), &args).await?;
-        out.stdout
-            .split(|&b| b == 0)
-            .filter(|record| !record.is_empty())
-            .map(parse_entry)
-            .collect()
+        // `--long` reads every blob for its size. In a partial clone, Git
+        // would download each missing blob from the remote only for this.
+        // Git 2.44 and later read this variable; older Git ignores it.
+        let mut process = self
+            .clone()
+            .with_env("GIT_NO_LAZY_FETCH", "1")
+            .spawn(Some(repo), &args)?;
+        let mut entries = Vec::new();
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            if process.read_until(0, &mut buf).await? == 0 {
+                break;
+            }
+            let record = buf.strip_suffix(&[0]).unwrap_or(&buf);
+            if record.is_empty() {
+                continue;
+            }
+            if entries.len() >= max_entries {
+                log::warn!(
+                    "ls-tree: the folder has more than {max_entries} entries; showing the first {max_entries}"
+                );
+                // Dropping the process stops Git.
+                return Ok(TreeListing {
+                    entries,
+                    truncated: true,
+                });
+            }
+            entries.push(parse_entry(record)?);
+        }
+        process.finish().await?;
+        Ok(TreeListing {
+            entries,
+            truncated: false,
+        })
     }
 
     /// Reads the file at `path` in `commit`. Files larger than
-    /// [`MAX_FILE_AT_BYTES`] are not loaded.
+    /// [`MAX_FILE_AT_BYTES`] are not loaded. `commit` must be a full hash.
     pub async fn file_at(
         &self,
         repo: &Path,
         commit: &str,
         path: &RepoPath,
     ) -> Result<FileBlob, GitError> {
-        // A hash has no colon, so Git splits `<commit>:<path>` at the first
-        // colon, and the argument cannot start with `-`.
-        validate_object_id(commit)?;
+        // A full hash is never read as a ref name. It has no colon, so Git
+        // splits `<commit>:<path>` at the first colon, and the argument
+        // cannot start with `-`.
+        validate_full_object_id(commit)?;
         let mut spec = OsString::from(commit);
         spec.push(":");
         spec.push(path.to_os()?);
@@ -187,7 +251,9 @@ fn parse_entry(record: &[u8]) -> Result<TreeEntry, GitError> {
         _ => return Err(malformed()),
     };
     let size = match kind {
-        TreeEntryKind::File | TreeEntryKind::Link => Some(size.parse().map_err(|_| malformed())?),
+        // Git prints `BAD` if it cannot read the object, for example a blob
+        // that a partial clone did not download. The entry still lists.
+        TreeEntryKind::File | TreeEntryKind::Link => size.parse().ok(),
         TreeEntryKind::Folder | TreeEntryKind::Submodule => None,
     };
     let name = match path.iter().rposition(|&b| b == b'/') {
@@ -276,7 +342,12 @@ mod tests {
             .await;
         f.commit(&[("later.txt", "x\n")], "Later").await;
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         assert_eq!(names(&top), ["README.md", "a.txt", "src"]);
         assert_eq!(top[1].kind, TreeEntryKind::File);
         assert_eq!(top[1].size, Some(2));
@@ -288,7 +359,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("src"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(names(&src), ["git", "main.rs"]);
         assert_eq!(src[0].path, "src/git");
         assert_eq!(src[1].path, "src/main.rs");
@@ -298,7 +370,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("src/git/"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(names(&git), ["mod.rs"]);
         assert_eq!(git[0].path, "src/git/mod.rs");
 
@@ -306,7 +379,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("nope"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert!(missing.is_empty());
     }
 
@@ -322,7 +396,12 @@ mod tests {
         .await;
         let commit = commit_index(&f, "Add a link and a submodule").await;
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         let link = top.iter().find(|e| e.name == "link").unwrap();
         assert_eq!(link.kind, TreeEntryKind::Link);
         assert_eq!(link.size, Some(9));
@@ -331,7 +410,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("deps"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(deps.len(), 1);
         assert_eq!(deps[0].kind, TreeEntryKind::Submodule);
         assert_eq!(deps[0].size, None);
@@ -383,7 +463,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("odd"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         let mut listed = names(&odd);
         listed.sort_unstable();
         let mut expected = names_in.to_vec();
@@ -406,7 +487,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &RepoPath::new("-dir"))
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(names(&dir), ["x.txt"]);
     }
 
@@ -561,7 +643,10 @@ mod tests {
     #[tokio::test]
     async fn rejects_a_commit_that_is_not_a_hash() {
         let f = Fixture::with_commit().await;
-        for commit in ["--output=x", "HEAD", "main:README.md", ""] {
+        let head = f.head().await;
+        let short = &head[..8];
+        let too_long = format!("{head}0");
+        for commit in ["--output=x", "HEAD", "main:README.md", "", short, &too_long] {
             assert!(matches!(
                 f.cli().tree_list(&f.repo, commit, &root()).await,
                 Err(GitError::InvalidArgument(_))
@@ -573,11 +658,241 @@ mod tests {
                 Err(GitError::InvalidArgument(_))
             ));
         }
-        let head = f.head().await;
         assert!(matches!(
             f.cli().file_at(&f.repo, &head, &root()).await,
             Err(GitError::InvalidArgument(_))
         ));
+    }
+
+    /// Git reads an abbreviated hash as a ref name first. A tag from a
+    /// remote with the name of a short hash must not change what is shown.
+    #[tokio::test]
+    async fn a_short_hash_is_refused_even_if_a_tag_has_its_name() {
+        let f = Fixture::with_commit().await;
+        let shown = f.commit(&[("x.txt", "shown\n")], "Shown").await;
+        let other = f.commit(&[("x.txt", "other\n")], "Other").await;
+        let short = &shown[..8];
+        f.git(&["tag", short, &other]).await;
+        // Git itself takes the tag, not the commit.
+        let resolved = f.git(&["rev-parse", "--verify", "--quiet", short]).await;
+        assert_eq!(resolved.trim(), other);
+
+        let x = RepoPath::new("x.txt");
+        assert!(matches!(
+            f.cli().tree_list(&f.repo, short, &root()).await,
+            Err(GitError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            f.cli().file_at(&f.repo, short, &x).await,
+            Err(GitError::InvalidArgument(_))
+        ));
+
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &shown, &root())
+            .await
+            .unwrap()
+            .entries;
+        assert_eq!(names(&top), ["README.md", "x.txt"]);
+        assert_eq!(top[1].size, Some(6));
+        let blob = f.cli().file_at(&f.repo, &shown, &x).await.unwrap();
+        assert_eq!(blob.text.as_deref(), Some("shown\n"));
+    }
+
+    #[tokio::test]
+    async fn a_missing_blob_lists_without_a_size() {
+        let f = Fixture::with_commit().await;
+        let commit = f
+            .commit(&[("gone.txt", "only here\n"), ("kept.txt", "k\n")], "Files")
+            .await;
+        let object = f.git(&["rev-parse", &format!("{commit}:gone.txt")]).await;
+        let object = object.trim();
+        std::fs::remove_file(
+            f.repo
+                .join(".git/objects")
+                .join(&object[..2])
+                .join(&object[2..]),
+        )
+        .unwrap();
+
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
+        assert_eq!(names(&top), ["README.md", "gone.txt", "kept.txt"]);
+        assert_eq!(top[1].kind, TreeEntryKind::File);
+        assert_eq!(top[1].size, None);
+        assert_eq!(top[2].size, Some(2));
+        assert!(
+            f.cli()
+                .file_at(&f.repo, &commit, &RepoPath::new("gone.txt"))
+                .await
+                .is_err()
+        );
+    }
+
+    /// `ls-tree` gets `GIT_NO_LAZY_FETCH=1`; other commands do not. A fake
+    /// Git writes the value it sees, so this works with every Git version.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn only_ls_tree_runs_without_lazy_fetch() {
+        let f = Fixture::new().await;
+        let seen = f.home.join("seen.txt");
+        let fake = f.home.join("fake-git");
+        f.write_script(
+            &fake,
+            &format!(
+                "printf '%s %s\\n' \"$1\" \"${{GIT_NO_LAZY_FETCH-unset}}\" >> '{}'",
+                seen.display()
+            ),
+        );
+        let cli = GitCli::new(&fake).without_env("GIT_NO_LAZY_FETCH");
+        let commit = "0".repeat(40);
+
+        let listed = cli
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
+        assert!(listed.is_empty());
+        cli.file_at(&f.repo, &commit, &RepoPath::new("a.txt"))
+            .await
+            .unwrap();
+
+        let seen = std::fs::read_to_string(seen).unwrap();
+        assert_eq!(seen, "ls-tree 1\ncat-file unset\n");
+    }
+
+    /// In a blobless partial clone, listing a folder does not download the
+    /// blobs to get their sizes.
+    #[tokio::test]
+    async fn a_partial_clone_lists_without_fetching_blobs() {
+        let f = Fixture::with_commit().await;
+        let version = f.cli().version().await.unwrap();
+        if !git_is_at_least(&version, 2, 44) {
+            eprintln!("skipped: {version} does not know GIT_NO_LAZY_FETCH");
+            return;
+        }
+        let commit = f.commit(&[("big.txt", "content\n")], "Add").await;
+        let bare = f.add_remote("origin").await;
+        f.cli()
+            .run(
+                Some(&bare),
+                ["config", "uploadpack.allowFilter", "true"].map(OsStr::new),
+            )
+            .await
+            .unwrap();
+
+        // A local path ignores `--filter`; a `file://` URL does not.
+        let mut url = crate::git::test_support::git_config_path(&bare);
+        if !url.starts_with('/') {
+            url.insert(0, '/');
+        }
+        let url = format!("file://{url}");
+        let clone = f.home.parent().unwrap().join("partial");
+        f.cli()
+            .run(
+                None,
+                [
+                    OsStr::new("clone"),
+                    "--quiet".as_ref(),
+                    "--no-checkout".as_ref(),
+                    "--filter=blob:none".as_ref(),
+                    url.as_ref(),
+                    clone.as_os_str(),
+                ],
+            )
+            .await
+            .unwrap();
+        let missing = || async {
+            let out = f
+                .cli()
+                .run(
+                    Some(&clone),
+                    ["rev-list", "--objects", "--missing=print", &commit],
+                )
+                .await
+                .unwrap();
+            String::from_utf8(out.stdout)
+                .unwrap()
+                .lines()
+                .filter(|line| line.starts_with('?'))
+                .count()
+        };
+        // README.md and big.txt.
+        assert_eq!(missing().await, 2);
+
+        let top = f
+            .cli()
+            .tree_list(&clone, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
+        assert_eq!(names(&top), ["README.md", "big.txt"]);
+        assert!(top.iter().all(|e| e.size.is_none()), "{top:?}");
+        assert_eq!(missing().await, 2);
+    }
+
+    fn git_is_at_least(version: &str, major: u32, minor: u32) -> bool {
+        let mut parts = version
+            .trim_start_matches("git version ")
+            .split(['.', ' '])
+            .map(|p| p.parse::<u32>().unwrap_or(0));
+        let found = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+        found >= (major, minor)
+    }
+
+    #[tokio::test]
+    async fn a_large_folder_stops_at_the_limit() {
+        use crate::git::Outcome;
+
+        let f = Fixture::new().await;
+        let files: Vec<(String, String)> = (0..5)
+            .map(|i| (format!("dir/f{i}.txt"), format!("{i}\n")))
+            .collect();
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let commit = f.commit(&refs, "Five files").await;
+        let dir = RepoPath::new("dir");
+        let collect = std::sync::Arc::new(Collect::default());
+        let cli = f.cli().with_observer(collect.clone());
+
+        let cut = cli
+            .tree_list_capped(&f.repo, &commit, &dir, 3)
+            .await
+            .unwrap();
+        assert_eq!(names(&cut.entries), ["f0.txt", "f1.txt", "f2.txt"]);
+        assert!(cut.truncated);
+        // A folder with exactly the limit is complete.
+        let exact = cli
+            .tree_list_capped(&f.repo, &commit, &dir, 5)
+            .await
+            .unwrap();
+        assert_eq!(exact.entries.len(), 5);
+        assert!(!exact.truncated);
+        let all = cli.tree_list(&f.repo, &commit, &dir).await.unwrap();
+        assert_eq!(all.entries.len(), 5);
+        assert!(!all.truncated);
+
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records.len(), 3);
+        // Git was stopped after the limit.
+        assert_eq!(records[0].outcome, Outcome::Stopped);
+        assert_eq!(records[1].outcome, Outcome::Ok);
+        assert_eq!(records[2].outcome, Outcome::Ok);
+    }
+
+    #[test]
+    fn reads_git_versions() {
+        assert!(git_is_at_least("git version 2.44.0", 2, 44));
+        assert!(git_is_at_least("git version 2.54.0 (Apple Git-157)", 2, 44));
+        assert!(git_is_at_least("git version 2.45.1.windows.1", 2, 44));
+        assert!(git_is_at_least("git version 3.0.0", 2, 44));
+        assert!(!git_is_at_least("git version 2.43.5", 2, 44));
     }
 
     #[cfg(unix)]
@@ -604,7 +919,12 @@ mod tests {
             .unwrap();
         let commit = commit_index(&f, "Latin-1 names").await;
 
-        let top = f.cli().tree_list(&f.repo, &commit, &root()).await.unwrap();
+        let top = f
+            .cli()
+            .tree_list(&f.repo, &commit, &root())
+            .await
+            .unwrap()
+            .entries;
         let dir = top
             .iter()
             .find(|e| e.kind == TreeEntryKind::Folder)
@@ -619,7 +939,8 @@ mod tests {
             .cli()
             .tree_list(&f.repo, &commit, &dir_path)
             .await
-            .unwrap();
+            .unwrap()
+            .entries;
         assert_eq!(inside.len(), 1);
         assert_eq!(inside[0].path_bytes.as_deref(), Some(raw));
 
@@ -654,7 +975,8 @@ mod tests {
                 .cli()
                 .tree_list(&f.repo, &commit, &RepoPath::new(dir))
                 .await
-                .unwrap();
+                .unwrap()
+                .entries;
             assert_eq!(names(&listed), ["in.txt"], "folder {dir:?}");
             assert_eq!(listed[0].path, format!("{dir}/in.txt"));
             let blob = f
@@ -730,8 +1052,16 @@ mod tests {
         let entry = parse_entry(b"120000 blob 0123abcd       4\tl\tx").unwrap();
         assert_eq!(entry.kind, TreeEntryKind::Link);
         assert_eq!(entry.name, "l\tx");
+        // A missing object has no size, but the entry lists.
+        let entry = parse_entry(b"100644 blob 0123abcd     BAD\tgone.txt").unwrap();
+        assert_eq!(entry.kind, TreeEntryKind::File);
+        assert_eq!(entry.size, None);
+        let entry = parse_entry(b"120000 blob 0123abcd     BAD\tl").unwrap();
+        assert_eq!(entry.kind, TreeEntryKind::Link);
+        assert_eq!(entry.size, None);
         assert!(parse_entry(b"garbage").is_err());
-        assert!(parse_entry(b"100644 blob 0123 x\tf").is_err());
+        assert!(parse_entry(b"100644 blob 0123\tf").is_err());
+        assert!(parse_entry(b"100644 other 0123 1\tf").is_err());
     }
 
     #[test]

@@ -26,7 +26,7 @@ function mockBackend(trees: Record<string, Tree>, fail: Record<string, string> =
     if (cmd === 'tree_list') {
       calls.push({ cmd, commit: a.commit, path: a.dir! })
       if (fail[a.dir!]) throw new Error(fail[a.dir!])
-      return trees[a.commit]?.[a.dir!] ?? []
+      return { entries: trees[a.commit]?.[a.dir!] ?? [], truncated: false }
     }
     if (cmd === 'file_at') {
       calls.push({ cmd, commit: a.commit, path: a.path! })
@@ -284,7 +284,10 @@ describe('TreeAt', () => {
       const a = args as { commit: string }
       if (cmd === 'tree_list') {
         if (a.commit === 'slow') await gate
-        return [{ name: a.commit, path: a.commit, kind: 'file', size: 1 }]
+        return {
+          entries: [{ name: a.commit, path: a.commit, kind: 'file', size: 1 }],
+          truncated: false,
+        }
       }
       return null
     })
@@ -302,7 +305,10 @@ describe('TreeAt', () => {
     const seen: unknown[] = []
     mockIPC((cmd, args) => {
       if (cmd === 'tree_list') {
-        return [{ name: '�', path: '�', pathBytes: [255], kind: 'file', size: 1 }]
+        return {
+          entries: [{ name: '�', path: '�', pathBytes: [255], kind: 'file', size: 1 }],
+          truncated: false,
+        }
       }
       if (cmd === 'file_at') {
         seen.push((args as { pathBytes: unknown }).pathBytes)

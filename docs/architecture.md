@@ -252,7 +252,10 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   tags are told apart without guessing. The result does not depend on the
   user's `log.decorate` setting.
 - Values from the UI that go to Git as revisions (commit hashes) must be
-  hexadecimal. This stops them from being read as options.
+  full hexadecimal hashes: 40 digits (SHA-1) or 64 digits (SHA-256). This
+  stops them from being read as options. Git reads an abbreviated hash as a
+  ref name first, so a tag named like a short hash could show a different
+  commit. Canopy refuses abbreviated hashes for this reason.
 - Commit details show the changes against the first parent. Merges are shown
   like that too. At most 5000 files are listed.
 - The list renders only the visible rows (`CommitList.svelte`). It loads the
@@ -558,15 +561,27 @@ server on `127.0.0.1`. No test reaches the internet.
   `git ls-tree -z --long --full-tree <commit> -- <dir>/` (no path for the
   top folder). The UI loads a folder only when the user opens it, so a
   large repository is not read at once. Entries come in Git's tree order.
+- Canopy reads the entries one by one and keeps at most 50,000 of one
+  folder. Then it stops Git, and the command log shows `ls-tree` as
+  stopped. The result is `{ entries, truncated }`. `truncated` is true only
+  if the folder has more than 50,000 entries; a folder with exactly 50,000
+  entries is complete.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
-  (a gitlink, mode `160000`). Files and links have a size; folders and
-  submodules do not.
+  (a gitlink, mode `160000`). Files and links usually have a size; folders
+  and submodules do not.
+- The size of a file or link can be missing (`size: null`). This occurs
+  when the object is not in the repository, for example in a partial
+  clone. Git then prints `BAD` as the size; the folder still lists.
+- `ls-tree` runs with `GIT_NO_LAZY_FETCH=1`. In a partial clone, Git then
+  does not download missing blobs from the remote only to get their sizes.
+  Git 2.44 and later read this variable; older Git ignores it.
 - `file_at` runs `git cat-file blob <commit>:<path>`. Canopy reads at most
   one byte more than 5 MB, then stops Git. For a larger file, `truncated` is set,
   there is no text, and `git cat-file -s` gives the size. A file with a NUL
   byte in its first 8000 bytes, or one that is not UTF-8, is binary and has
   no text. Line endings stay as they are in the commit.
-- `commit` must be a hexadecimal object ID. A hash has no colon, so Git
+- `commit` must be a full hexadecimal hash (40 or 64 digits), never an
+  abbreviated hash (see "Commit history" above). A hash has no colon, so Git
   splits `<commit>:<path>` at the first colon, and no argument can start
   with `-`. Paths come after `--` and are literal (`GIT_LITERAL_PATHSPECS`).
 - The parser reads the `-z` output, so names with newlines, tabs, `#` or a

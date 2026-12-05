@@ -276,14 +276,17 @@ describe('File Tree tab', () => {
       if (cmd === 'tree_list') {
         calls.push(`tree_list ${a.commit.slice(-1)} ${a.dir}`)
         if (a.dir === '') {
-          return [
-            entry('src', 'folder', null),
-            entry('logo.png', 'file', 2048),
-            ...(a.commit === hash(1) ? [entry('README.md', 'file')] : []),
-          ]
+          return {
+            entries: [
+              entry('src', 'folder', null),
+              entry('logo.png', 'file', 2048),
+              ...(a.commit === hash(1) ? [entry('README.md', 'file')] : []),
+            ],
+            truncated: false,
+          }
         }
-        if (a.dir === 'src') return [entry('src/a.ts', 'file')]
-        return []
+        if (a.dir === 'src') return { entries: [entry('src/a.ts', 'file')], truncated: false }
+        return { entries: [], truncated: false }
       }
       if (cmd === 'file_at') {
         calls.push(`file_at ${a.commit.slice(-1)} ${a.path}`)

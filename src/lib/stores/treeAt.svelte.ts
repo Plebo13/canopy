@@ -173,9 +173,11 @@ export class TreeAt {
     const key = `${commit}\0${dir}`
     const hit = this.listCache.get(key)
     if (hit) return hit
-    const list = await treeList(this.repo, commit, dir, dirBytes)
-    this.listCache.set(key, list)
-    return list
+    // `treeList` also says if a folder was cut at 50,000 entries. The UI does not show
+    // this yet.
+    const { entries } = await treeList(this.repo, commit, dir, dirBytes)
+    this.listCache.set(key, entries)
+    return entries
   }
 
   private async loadBlob(): Promise<void> {

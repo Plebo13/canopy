@@ -73,8 +73,21 @@ export interface TreeEntry {
   /** Exact bytes, only if the path is not valid UTF-8. Send them back. */
   pathBytes?: number[]
   kind: TreeEntryKind
-  /** Size in bytes for files and links. `null` for folders and submodules. */
+  /**
+   * Size in bytes for files and links. `null` for folders and submodules, and for a
+   * file or link whose object is missing (for example in a partial clone).
+   */
   size: number | null
+}
+
+/** One folder level of a commit (see `TreeListing` in Rust). */
+export interface TreeListing {
+  entries: TreeEntry[]
+  /**
+   * The folder has more than 50,000 entries and `entries` has only the first ones.
+   * A folder with exactly 50,000 entries is not truncated.
+   */
+  truncated: boolean
 }
 
 /** The content of one file in a commit (see `FileBlob` in Rust). */
@@ -88,12 +101,16 @@ export interface FileBlob {
 }
 
 /**
- * Lists one folder level of `commit` (a full or abbreviated hash). An empty
- * `dir` is the top folder. Pass `dirBytes` from `TreeEntry.pathBytes`.
+ * Lists one folder level of `commit` (a full hash; an abbreviated hash is refused).
+ * An empty `dir` is the top folder. Pass `dirBytes` from `TreeEntry.pathBytes`.
+ * At most 50,000 entries come back; for a longer folder, `truncated` is set.
  */
 export const treeList = (repo: string, commit: string, dir: string, dirBytes?: number[]) =>
-  invoke<TreeEntry[]>('tree_list', { repo, commit, dir, dirBytes: dirBytes ?? null })
+  invoke<TreeListing>('tree_list', { repo, commit, dir, dirBytes: dirBytes ?? null })
 
-/** Reads one file of `commit`. Pass `pathBytes` from `TreeEntry.pathBytes`. */
+/**
+ * Reads one file of `commit` (a full hash). Pass `pathBytes` from
+ * `TreeEntry.pathBytes`.
+ */
 export const fileAt = (repo: string, commit: string, path: string, pathBytes?: number[]) =>
   invoke<FileBlob>('file_at', { repo, commit, path, pathBytes: pathBytes ?? null })
