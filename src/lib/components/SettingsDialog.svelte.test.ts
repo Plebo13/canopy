@@ -73,3 +73,24 @@ describe('SettingsDialog', () => {
     expect(input('Terminal command').value).toBe('kitty')
   })
 })
+
+describe('SettingsDialog focus', () => {
+  it('gives the focus back to the Settings button, also when a click did not focus it', async () => {
+    const { default: StatusBar } = await import('./StatusBar.svelte')
+    const bar = mount(StatusBar, { target })
+    flushSync()
+    const button = [...target.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Settings',
+    )!
+    // WebKit on macOS does not focus a button on a mouse click. `click()` does the same here.
+    expect(document.activeElement).toBe(document.body)
+    button.click()
+    flushSync()
+    expect(target.querySelector('dialog')!.open).toBe(true)
+    ;[...target.querySelectorAll('button')].find((b) => b.textContent === 'Close')!.click()
+    flushSync()
+    expect(target.querySelector('dialog')!.open).toBe(false)
+    expect(document.activeElement).toBe(button)
+    unmount(bar)
+  })
+})

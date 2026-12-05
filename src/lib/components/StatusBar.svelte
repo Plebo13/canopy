@@ -38,7 +38,7 @@
     class="toggle"
     title="Set the terminal and the editor for Open in"
     aria-haspopup="dialog"
-    onclick={() => (settingsDialog.open = true)}
+    onclick={(event) => settingsDialog.show(event.currentTarget)}
   >
     Settings
   </button>

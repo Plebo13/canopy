@@ -466,6 +466,43 @@ No test reaches the internet: LFS tests use a local remote.
       menu closed. Fixed with `openModal` and `ContextMenu` (`src/lib/focus.ts`).
 - [x] Cmd/Ctrl+Enter committed only from the subject field. It now also works
       from the description field and from the lists of files.
+- [x] Changes view: Delete discarded the last file shown in the diff, not the
+      row that the tree had focused. It now acts on the focused row (a folder
+      row discards the files in it) and still asks first. (CAN-82)
+- [x] Changes view: Backspace or Delete on the Tree/List button or on a row
+      button opened the discard dialog. The key now works only on the tree
+      itself. (CAN-82)
+- [x] The focus went to `<body>` after a whole-side resolve and after Continue
+      or Abort of a merge, cherry-pick or revert. It now goes to the next
+      conflicted row, or to the file list. (CAN-82)
+- [x] The commit details pane unmounted when the history reloaded, and a
+      focused tab or row lost the focus. The pane now stays while the
+      history reloads. (CAN-82)
+- [x] The banner kept the names of the first commit of a multi-commit
+      cherry-pick or revert. The names are read again for each step. (CAN-82)
+- [ ] The banner key for a step uses HEAD and Git's prepared message, because
+      `head_info` has no hash of `CHERRY_PICK_HEAD` or `REVERT_HEAD`. Add
+      `sequence_head` to `HeadInfo` and key on it. (CAN-82)
+- [x] Commit details: the subject, the author and the message now use
+      `dir="auto"` for right-to-left text. (CAN-82)
+- [x] File Tree tab: Retry did nothing after a load error on a commit change.
+      Fixed in `TreeAt.show()`. (CAN-82)
+- [x] File Tree tab: Copy path had no feedback for screen readers. A polite
+      status region now says that the path was copied, or that it was not. (CAN-82)
+- [x] "Open in" entries were active for files that are not in the working
+      tree: a staged file that is deleted on disk, and files that a commit
+      deleted. (CAN-82)
+- [x] The focus did not return to the Settings button after the dialog closed
+      when a mouse click had not focused the button. (CAN-82)
+- [x] Sidebar: the saved folder state dropped the newest folder after 1000
+      keys, and kept keys of folders that are gone. (CAN-82)
+- [x] Sidebar: Left, Enter and a click on the arrow changed the hidden saved
+      state while a filter was set. They do nothing now. (CAN-82)
+- [x] Sidebar: a screen reader said "renovate 3". It now says "3 branches".
+      (CAN-82)
+- [ ] File Tree tab: holding an arrow key loads one file per row. A short
+      delay would save Git calls. The highlight code joins the lines and
+      splits them again. Both are small. (CAN-82)
 - [ ] Check the shortcuts by hand in the built app on Windows and Linux. In
       particular, Ctrl+Tab can be taken by the OS or the web view. Cmd/Ctrl+Alt+Arrow
       switches tabs too.

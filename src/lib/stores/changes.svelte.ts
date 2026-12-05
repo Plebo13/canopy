@@ -61,7 +61,13 @@ export class Changes {
    * `null` until a conflicted file gives them, and while no sequence runs.
    */
   sequenceSides = $state.raw<ConflictSides | null>(null)
-  private sidesSequence: HeadInfo['sequence'] = null
+  /**
+   * Which sequence step `sequenceSides` belong to: the kind, HEAD and the message that Git
+   * prepared. `git cherry-pick A B` moves from A to B in a terminal, and each step has its own
+   * names. `HeadInfo` has no hash of `CHERRY_PICK_HEAD` yet. A new step makes a commit (HEAD
+   * moves) or has another message, so this key changes with it.
+   */
+  private sidesKey: string | null = null
   committing = $state(false)
 
   /** Called after HEAD moved, so the history can reload. */
@@ -360,18 +366,23 @@ export class Changes {
   private async updateSequenceSides(head: HeadInfo): Promise<void> {
     if (!head.sequence) {
       this.sequenceSides = null
-      this.sidesSequence = null
+      this.sidesKey = null
       return
     }
-    if (this.sidesSequence === head.sequence && this.sequenceSides) return
+    const key = [head.sequence, this.status?.branch.oid ?? '', head.sequenceMessage ?? ''].join(
+      '\0',
+    )
+    if (this.sidesKey === key && this.sequenceSides) return
+    // The names of an earlier step are wrong now. The banner has no names until the new ones come.
+    if (this.sidesKey !== key) this.sequenceSides = null
     const file = this.lists.unstaged.find((i) => i.conflicted)
     if (!file) return
-    this.sidesSequence = head.sequence
+    this.sidesKey = key
     try {
       const sides = await conflictSides(this.repo, api.repoPath(file.entry))
-      if (this.head?.sequence === head.sequence) this.sequenceSides = sides
+      if (this.sidesKey === key) this.sequenceSides = sides
     } catch {
-      this.sidesSequence = null
+      if (this.sidesKey === key) this.sidesKey = null
     }
   }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
-  import { isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
+  import { countLabel, isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
   import { formatTime } from '../history'
   import { localChangesLabel, type ViewMode } from '../navigation'
   import { worktreeEntries } from '../openIn'
@@ -304,7 +304,8 @@
         break
       case 'ArrowLeft':
         event.preventDefault()
-        if (isParent(row) && branches.isOpen(row)) branches.toggle(row)
+        // With a filter, everything is open and stays so: Left moves to the parent, as on a leaf.
+        if (isParent(row) && branches.isOpen(row) && !branches.filtering) branches.toggle(row)
         else if (parentIndex(rows, index) !== -1) select(parentIndex(rows, index))
         break
       case 'Enter':
@@ -492,13 +493,15 @@
         </span>
         {#if row.kind === 'section'}
           <span class="name">{row.label}</span>
-          <span class="count">{row.count}</span>
+          <span class="count" aria-hidden="true">{row.count}</span>
+          <span class="sr-only">{countLabel(row)}</span>
         {:else if row.kind === 'folder'}
           <span class="row-icon" aria-hidden="true">
             <Icon name={branches.isOpen(row) ? 'folder-open' : 'folder'} size={ICON_SIZE} />
           </span>
           <span class="name" title={row.path}>{row.name}</span>
-          <span class="count">{row.count}</span>
+          <span class="count" aria-hidden="true">{row.count}</span>
+          <span class="sr-only">{countLabel(row)}</span>
         {:else if row.kind === 'branch'}
           {@const track = trackInfo(row.branch.upstream)}
           <span class="row-icon" class:current={row.branch.current} aria-hidden="true">

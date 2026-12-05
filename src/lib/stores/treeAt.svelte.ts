@@ -60,9 +60,12 @@ export class TreeAt {
     this.repo = repo
   }
 
-  /** Shows the tree of `commit`. Does nothing if it is shown already. */
+  /**
+   * Shows the tree of `commit`. Does nothing if it is shown already. After an error, the same
+   * commit loads again: this is what Retry calls.
+   */
   async show(commit: string): Promise<void> {
-    if (this.commit === commit && this.lists.size > 0) return
+    if (this.commit === commit && this.lists.size > 0 && this.error === null) return
     const generation = ++this.generation
     this.commit = commit
     this.loading = true

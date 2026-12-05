@@ -282,6 +282,59 @@ describe('buildRows: folders', () => {
   })
 })
 
+describe('buildRows: folders, QA edge cases', () => {
+  it('keeps folders with a shared prefix apart (a/ and ab/)', () => {
+    const rows = buildRows(withBranches('a', 'a/x', 'ab/y', 'ab'), '', new Set())
+    expect(outline(rows)).toEqual(['2 a/ (1)', '3 x', '2 ab/ (1)', '3 y', '2 a', '2 ab'])
+    // Collapsing `a` leaves `ab` and both branches alone.
+    expect(
+      outline(
+        buildRows(withBranches('a', 'a/x', 'ab/y', 'ab'), '', new Set(['folder:branches:a'])),
+      ),
+    ).toEqual(['2 a/ (1)', '2 ab/ (1)', '3 y', '2 a', '2 ab'])
+  })
+
+  it('nests a deep path one level per folder', () => {
+    const rows = buildRows(withBranches('x/y/z/w', 'x/y/v'), '', new Set())
+    expect(outline(rows)).toEqual(['2 x/ (2)', '3 y/ (2)', '4 z/ (1)', '5 w', '4 v'])
+    expect(keys(rows)).toContain('folder:branches:x/y/z')
+    const leaf = keys(rows).indexOf('branch:refs/heads/x/y/z/w')
+    const chain: string[] = []
+    for (let i = parentIndex(rows, leaf); i !== -1; i = parentIndex(rows, i))
+      chain.push(rows[i].key)
+    expect(chain).toEqual([
+      'folder:branches:x/y/z',
+      'folder:branches:x/y',
+      'folder:branches:x',
+      'section:branches',
+    ])
+  })
+
+  it('shows a match in a collapsed folder and keeps the folder closed without a filter', () => {
+    const names = withBranches('a/b/target', 'a/other', 'c')
+    const collapsed = new Set(['folder:branches:a', 'folder:branches:a/b'])
+    expect(outline(buildRows(names, 'TARG', collapsed))).toEqual([
+      '2 a/ (1)',
+      '3 b/ (1)',
+      '4 target',
+    ])
+    expect(outline(buildRows(names, '', collapsed))).toEqual(['2 a/ (2)', '2 c'])
+  })
+
+  it('keeps the count row after the folders when the cap cuts a list', () => {
+    const many = Array.from({ length: 6 }, (_, i) => `f/${i}`)
+    const rows = buildRows(
+      withBranches(...many, 'z'),
+      '',
+      new Set(['folder:branches:f']),
+      undefined,
+      3,
+    )
+    // The collapsed folder does not hide the count row.
+    expect(outline(rows)).toEqual(['2 f/ (3)', '2 more 4'])
+  })
+})
+
 describe('saved collapsed state', () => {
   afterEach(() => localStorage.clear())
 

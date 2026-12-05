@@ -64,7 +64,14 @@ export class History {
   diff = $state.raw<FileDiff | null>(null)
   diffError = $state<string | null>(null)
 
-  selectedCommit = $derived(this.commits[this.selected] ?? null)
+  /** The selected commit while the history reloads. `null` at all other times. */
+  private kept = $state.raw<Commit | null>(null)
+  /**
+   * The commit that the details show. While `reload` runs, the list is empty, and this stays
+   * the commit that was selected before. So the details pane stays in the page, and a focused
+   * tab or row in it keeps the focus.
+   */
+  selectedCommit = $derived(this.commits[this.selected] ?? this.kept)
   /** The selected file, if the selected commit changes it. */
   selectedFile = $derived(this.details?.files.find((f) => f.path === this.selectedPath) ?? null)
 
@@ -89,6 +96,7 @@ export class History {
   /** Starts the history again from the top. Keeps the selected commit if it is still there. */
   async reload(): Promise<void> {
     const keep = this.selectedCommit?.hash
+    this.kept = this.selectedCommit
     this.closeStream()
     const generation = ++this.generation
     this.commits = []
@@ -114,11 +122,14 @@ export class History {
       if (generation === this.generation) {
         this.error = errorMessage(err)
         this.loading = false
+        this.kept = null
       }
       return
     }
     this.loading = false
     await this.loadMore()
+    // A newer reload has its own `kept`, and does the selection.
+    if (generation !== this.generation) return
     const index = keep ? this.commits.findIndex((c) => c.hash === keep) : -1
     this.select(index === -1 ? 0 : index)
   }
@@ -177,6 +188,7 @@ export class History {
 
   select(index: number): void {
     clearTimeout(this.detailsTimer)
+    this.kept = null
     if (index < 0 || index >= this.commits.length) {
       this.selected = -1
       this.details = null
@@ -187,9 +199,11 @@ export class History {
     }
     this.selected = index
     this.detailsError = null
+    const hash = this.commits[index].hash
+    // The same commit again, for example after a reload: keep what the pane shows.
+    if (this.details?.hash === hash) return
     this.diff = null
     this.diffError = null
-    const hash = this.commits[index].hash
     const cached = this.detailsCache.get(hash)
     clearTimeout(this.detailsTimer)
     if (cached) {
