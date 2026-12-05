@@ -949,8 +949,12 @@ mod tests {
         )
         .await;
         let commit = commit_index(&f, "Long name").await;
+        // The first check of a repository reads its hash algorithm. Do that
+        // before the log starts, so it holds only the reads under test.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
-        let cli = f.cli().with_observer(collect.clone());
+        let cli = cli.with_observer(collect.clone());
 
         // The limit of the product is 64 KiB.
         let err = cli.tree_list(&f.repo, &commit, &root()).await.unwrap_err();
