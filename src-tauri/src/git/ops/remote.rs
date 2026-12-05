@@ -179,7 +179,9 @@ impl Ops {
             remove_clone(target, existed);
             return Err(err);
         }
-        Ok(crate::paths::normalize_path(target))
+        let repo = crate::paths::normalize_path(target);
+        self.git.forget_object_format(&repo);
+        Ok(repo)
     }
 
     /// Creates a repository in `dir` (made if missing). The first branch
@@ -187,7 +189,9 @@ impl Ops {
     pub async fn init_repo(&self, dir: &Path) -> Result<PathBuf, GitError> {
         std::fs::create_dir_all(dir)?;
         self.git.as_mutation().run(Some(dir), ["init"]).await?;
-        Ok(crate::paths::normalize_path(dir))
+        let repo = crate::paths::normalize_path(dir);
+        self.git.forget_object_format(&repo);
+        Ok(repo)
     }
 
     /// The remote and the branch on it that the current branch tracks.

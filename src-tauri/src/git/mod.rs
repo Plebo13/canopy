@@ -17,6 +17,7 @@ mod error;
 mod file_log;
 pub mod flatpak;
 mod log;
+mod object_format;
 mod observe;
 pub mod ops;
 pub(crate) mod patch;
@@ -44,6 +45,7 @@ pub use file_log::{FileCommit, FileLogPage, FileLogStream};
 pub use log::{
     ChangeKind, Commit, CommitDetails, FileChange, LogPage, LogScope, LogStream, RefKind, RefLabel,
 };
+pub use object_format::ObjectFormat;
 pub(crate) use observe::Recorder;
 pub use observe::{CommandObserver, CommandRecord, MAX_RECORDED_STDERR, Outcome, mask_secrets};
 pub use patch::{Direction, HunkRange, HunkSelection, RawPatch};

@@ -31,6 +31,8 @@ pub async fn list_repositories(state: State<'_, AppState>) -> CommandResult<Vec<
 #[tauri::command]
 pub async fn add_repository(state: State<'_, AppState>, path: String) -> CommandResult<RepoEntry> {
     let toplevel = state.git.toplevel(Path::new(&path)).await?;
+    // A new entry for the path: read the hash algorithm again.
+    state.git.forget_object_format(&toplevel);
     state.repos.lock()?.add(&toplevel)?;
     Ok(describe(&state.git, &toplevel).await)
 }
@@ -39,6 +41,7 @@ pub async fn add_repository(state: State<'_, AppState>, path: String) -> Command
 #[tauri::command]
 pub fn remove_repository(state: State<'_, AppState>, path: String) -> CommandResult<()> {
     state.repos.lock()?.remove(Path::new(&path))?;
+    state.git.forget_object_format(Path::new(&path));
     Ok(())
 }
 

@@ -236,7 +236,7 @@ impl GitCli {
 
     /// Returns the message and the changed files of one commit.
     pub async fn commit_details(&self, repo: &Path, hash: &str) -> Result<CommitDetails, GitError> {
-        validate_full_object_id(hash)?;
+        self.validate_object_id(repo, hash).await?;
 
         let out = self
             .run(
@@ -273,25 +273,6 @@ impl GitCli {
             files,
             files_truncated,
         })
-    }
-}
-
-/// Accepts only a full hexadecimal object ID: 40 digits (SHA-1) or 64
-/// digits (SHA-256). This keeps values from the UI from being read as Git
-/// options or revision syntax.
-///
-/// An abbreviated hash is refused: Git resolves it to a ref with the same
-/// name first, so a tag named `6ba379d6` from a remote could point at
-/// another commit. Git reads a hash of the repository's full length as an
-/// object ID, never as a ref. The UI only sends hashes that Git printed in
-/// full (`%H`, `%P`, `rev-parse`), so they have that length.
-pub(super) fn validate_full_object_id(id: &str) -> Result<(), GitError> {
-    if matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        Ok(())
-    } else {
-        Err(GitError::InvalidArgument(format!(
-            "not a full commit hash: {id:?}"
-        )))
     }
 }
 
@@ -651,32 +632,6 @@ mod tests {
             assert!(
                 matches!(err, GitError::InvalidArgument(_)),
                 "{bad}: {err:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn only_full_hashes_are_object_ids() {
-        let sha1 = "0123456789abcdefABCDEF0123456789abcdef01";
-        let sha256 = "0123456789abcdef".repeat(4);
-        assert!(validate_full_object_id(sha1).is_ok());
-        assert!(validate_full_object_id(&sha256).is_ok());
-        for bad in [
-            &sha1[..8],
-            &sha1[..39],
-            &format!("{sha1}0"),
-            &sha256[..63],
-            &format!("{sha256}0"),
-            &format!("{}g", &sha1[..39]),
-            &format!("-{}", &sha1[..39]),
-            "",
-        ] {
-            assert!(
-                matches!(
-                    validate_full_object_id(bad),
-                    Err(GitError::InvalidArgument(_))
-                ),
-                "{bad:?}"
             );
         }
     }

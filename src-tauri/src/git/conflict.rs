@@ -144,7 +144,7 @@ impl GitCli {
     }
 
     async fn blob(&self, repo: &Path, object: &str) -> Result<Vec<u8>, GitError> {
-        super::log::validate_full_object_id(object)?;
+        self.validate_object_id(repo, object).await?;
         // One byte more than the limit shows that the version is too large.
         self.read_blob(repo, object.as_ref(), MAX_CONFLICT_BYTES + 1)
             .await
@@ -290,7 +290,7 @@ impl GitCli {
     /// The local branches that point at `commit`. If there are none, the
     /// remote branches; if there are none, the short hash.
     async fn branches_at(&self, repo: &Path, commit: &str) -> Result<Vec<String>, GitError> {
-        super::log::validate_full_object_id(commit)?;
+        self.validate_object_id(repo, commit).await?;
         let points_at = format!("--points-at={commit}");
         let out = self
             .run(

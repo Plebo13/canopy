@@ -64,6 +64,16 @@ pub struct Fixture {
 impl Fixture {
     /// Creates an empty repository on branch `main`, without commits.
     pub async fn new() -> Self {
+        Self::create(None).await.unwrap()
+    }
+
+    /// Like [`new`](Self::new), with `git init --object-format=sha256`.
+    /// Returns `None` if this Git cannot make such a repository.
+    pub async fn new_sha256() -> Option<Self> {
+        Self::create(Some("sha256")).await
+    }
+
+    async fn create(object_format: Option<&str>) -> Option<Self> {
         let root = tempfile::tempdir().unwrap();
         // Canonical paths: on macOS the temp folder is behind a symbolic link
         // (`/var` -> `/private/var`), and `includeIf "gitdir:"` must match.
@@ -89,8 +99,17 @@ impl Fixture {
             repo,
             cli,
         };
-        fixture.git(&["init", "--quiet"]).await;
-        fixture
+        let format_arg = object_format.map(|f| format!("--object-format={f}"));
+        let mut args = vec!["init", "--quiet"];
+        args.extend(format_arg.as_deref());
+        match fixture.cli.run(Some(&fixture.repo), args).await {
+            Ok(_) => Some(fixture),
+            Err(err) if object_format.is_some() => {
+                eprintln!("git cannot make a {object_format:?} repository: {err}");
+                None
+            }
+            Err(err) => panic!("git init failed: {err}"),
+        }
     }
 
     /// Creates a repository with one commit that adds `README.md`.

@@ -259,10 +259,18 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   tags are told apart without guessing. The result does not depend on the
   user's `log.decorate` setting.
 - Values from the UI that go to Git as revisions (commit hashes) must be
-  full hexadecimal hashes: 40 digits (SHA-1) or 64 digits (SHA-256). This
-  stops them from being read as options. Git reads an abbreviated hash as a
-  ref name first, so a tag named like a short hash could show a different
-  commit. Canopy refuses abbreviated hashes for this reason.
+  full hexadecimal hashes of the length that the repository uses: 40 digits
+  for SHA-1, 64 digits for SHA-256. This stops them from being read as
+  options. Git reads an abbreviated hash as a ref name first, so a tag named
+  like a short hash could show a different commit. In a SHA-1 repository, a
+  tag can also have 64 hex digits as its name. Canopy refuses all of these.
+  `GitCli::validate_object_id` does the check. It reads the hash algorithm
+  once per repository path with `git rev-parse --show-object-format` and
+  keeps it in memory, so later checks start no Git process. The entry is
+  dropped when the repository leaves the list, is added again, or is made
+  by init or clone. A hash with the length of the other algorithm makes
+  Canopy ask Git once more, so a folder that was replaced behind Canopy's
+  back is found.
 - Commit details show the changes against the first parent. Merges are shown
   like that too. At most 5000 files are listed.
 - The list renders only the visible rows (`CommitList.svelte`). It loads the
@@ -589,8 +597,8 @@ server on `127.0.0.1`. No test reaches the internet.
   there is no text, and `git cat-file -s` gives the size. A file with a NUL
   byte in its first 8000 bytes, or one that is not UTF-8, is binary and has
   no text. Line endings stay as they are in the commit.
-- `commit` must be a full hexadecimal hash (40 or 64 digits), never an
-  abbreviated hash (see "Commit history" above). A hash has no colon, so Git
+- `commit` must be a full hexadecimal hash of the repository's length (40 or
+  64 digits), never an abbreviated hash (see "Commit history" above). A hash has no colon, so Git
   splits `<commit>:<path>` at the first colon, and no argument can start
   with `-`. Paths come after `--` and are literal (`GIT_LITERAL_PATHSPECS`).
 - The parser reads the `-z` output, so names with newlines, tabs, `#` or a

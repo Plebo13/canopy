@@ -5,7 +5,6 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::log::validate_full_object_id;
 use super::{GitCli, GitError};
 
 /// At most this many lines are read. Git is stopped after that.
@@ -62,7 +61,7 @@ impl GitCli {
         }
         let mut args = vec!["blame", "--porcelain", "--encoding=UTF-8"];
         if let Some(commit) = commit {
-            validate_full_object_id(commit)?;
+            self.validate_object_id(repo, commit).await?;
             args.push(commit);
         }
         args.extend(["--", path]);
