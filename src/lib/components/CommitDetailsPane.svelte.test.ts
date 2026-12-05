@@ -536,3 +536,41 @@ describe('CommitDetailsPane while the history reloads', () => {
     await vi.waitFor(() => expect(target.querySelector('h2')?.textContent).toBe('Subject 9'))
   })
 })
+
+describe('CommitDetailsPane "Open in" menu', () => {
+  const rightClick = (name: string) => {
+    const row = [...panel('changes').querySelectorAll<HTMLElement>('[data-index]')].find((r) =>
+      r.textContent?.includes(name),
+    )!
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    flushSync()
+  }
+  const entries = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+
+  afterEach(() => document.querySelectorAll('[role="menu"]').forEach((m) => m.remove()))
+
+  it('turns the entries off for a file that the commit deleted, and keeps them for a changed file', () => {
+    const history = new History('/repo')
+    history.commits = [commit(1, 2), commit(2)]
+    history.select(0)
+    history.details = {
+      ...details(1, []),
+      files: [
+        { kind: 'deleted', path: 'gone.ts', oldPath: null },
+        { kind: 'modified', path: 'kept.ts', oldPath: null },
+      ],
+    }
+    component = mount(CommitDetailsPane, { target, props: { history, onopenin: vi.fn() } })
+    flushSync()
+
+    rightClick('gone.ts')
+    expect(entries().length).toBeGreaterThan(0)
+    expect(entries().every((e) => e.getAttribute('aria-disabled') === 'true')).toBe(true)
+    document
+      .querySelector('[role="menu"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    flushSync()
+    rightClick('kept.ts')
+    expect(entries().every((e) => e.getAttribute('aria-disabled') === 'false')).toBe(true)
+  })
+})

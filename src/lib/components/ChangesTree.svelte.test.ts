@@ -88,6 +88,20 @@ describe('ChangesTree "Open in" menu', () => {
     expect(items().every((i) => i.getAttribute('aria-disabled') === 'false')).toBe(true)
   })
 
+  it('turns the entries off for a staged file that is deleted in the working tree', () => {
+    setup(
+      [entry('a.txt', 'added', 'deleted'), entry('kept.txt', 'modified', 'unmodified')],
+      'staged',
+      vi.fn(),
+    )
+    rightClick('a.txt')
+    expect(items().length).toBeGreaterThan(0)
+    expect(items().every((i) => i.getAttribute('aria-disabled') === 'true')).toBe(true)
+    closeMenu()
+    rightClick('kept.txt')
+    expect(items().every((i) => i.getAttribute('aria-disabled') === 'false')).toBe(true)
+  })
+
   it('shows the editor entry only when an editor command is set', () => {
     setup([entry('a.txt', 'unmodified', 'modified')], 'unstaged', vi.fn())
     rightClick('a.txt')

@@ -54,7 +54,8 @@ function show(path = 'a.ts') {
 }
 
 const live = () => target.querySelector('[role="status"]')!
-const copyButton = () => target.querySelector<HTMLButtonElement>('button[aria-label^="Copy the path"]')!
+const copyButton = () =>
+  target.querySelector<HTMLButtonElement>('button[aria-label^="Copy the path"]')!
 const settle = () => vi.waitFor(() => flushSync())
 
 describe('FileBlobView Copy path', () => {

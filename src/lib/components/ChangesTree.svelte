@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DiffSide } from '../api/worktree'
-  import type { ChangeItem } from '../changes'
+  import { inWorkingTree, type ChangeItem } from '../changes'
   import {
     filesUnder,
     fromEntryState,
@@ -111,12 +111,14 @@
       {onopen}
       {ondelete}
       menuItems={onopenin &&
-        ((file) =>
-          fileMenuItems(file.path, onopenin, {
+        ((file) => {
+          const item = byId.get(file.id)
+          return fileMenuItems(file.path, onopenin, {
             hasEditor: settings.hasEditor,
-            // A deleted file is not in the working tree.
-            exists: file.status !== 'deleted',
-          }))}
+            // The working tree decides, not the list: a staged file can be gone from the disk.
+            exists: item ? inWorkingTree(item.entry) : file.status !== 'deleted',
+          })
+        })}
       onfocuschange={(node) => {
         if (node?.kind === 'file') changes.focusFile(area, node.id)
       }}

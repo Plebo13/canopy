@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte'
   import type { FileBlob, TreeEntry } from '../api/history'
   import { highlightLines } from '../highlight'
   import { visibleRange } from '../history'
@@ -77,9 +76,9 @@
   async function copyPath() {
     if (!path) return
     const copying = path
-    // Empty the live region first, so the same text is read again on a second click.
+    // Empty the live region first, so the same text is read again on a second click. The
+    // write starts at once: the browser wants it in the click.
     copyResult = null
-    await tick()
     let result: 'copied' | 'failed' = 'copied'
     try {
       await navigator.clipboard.writeText(copying)

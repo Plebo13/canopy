@@ -37,6 +37,20 @@
       ((file: FileNode) => fileMenuItems(file.path, onopenin, { hasEditor: settings.hasEditor })),
   )
 
+  /**
+   * The menu of a file in the Changes tab. A file that the commit deleted is not in the
+   * working tree, so the programs could not open it. The File Tree tab does not know the
+   * working tree, so `fileMenu` keeps the entries on there.
+   */
+  const changesMenu = $derived(
+    onopenin &&
+      ((file: FileNode) =>
+        fileMenuItems(file.path, onopenin, {
+          hasEditor: settings.hasEditor,
+          exists: file.status !== 'deleted',
+        })),
+  )
+
   /** The tabs, in order. */
   const TABS: { id: DetailsTab; label: string }[] = [
     { id: 'commit', label: 'Commit' },
@@ -125,7 +139,9 @@
       <Avatar name={commit.authorName} email={commit.authorEmail} size={36} />
       <div class="head-text">
         <div class="subject-line">
-          <h2 dir="auto" title={message?.subject ?? commit.subject}>{message?.subject ?? commit.subject}</h2>
+          <h2 dir="auto" title={message?.subject ?? commit.subject}>
+            {message?.subject ?? commit.subject}
+          </h2>
           {#if commit.refs.length > 0}
             <div class="refs"><RefBadges refs={commit.refs} /></div>
           {/if}
@@ -172,7 +188,9 @@
         <dt>Commit</dt>
         <dd><code class="selectable">{commit.hash}</code></dd>
         <dt>Author</dt>
-        <dd dir="auto">{commit.authorName} &lt;{commit.authorEmail}&gt; · {formatTime(commit.authorTime)}</dd>
+        <dd dir="auto">
+          {commit.authorName} &lt;{commit.authorEmail}&gt; · {formatTime(commit.authorTime)}
+        </dd>
         {#if hasSeparateCommitter(commit)}
           <dt>Committer</dt>
           <dd>
@@ -225,7 +243,7 @@
               bind:selected
               focusId={history.selectedPath}
               empty="This commit changes no files."
-              menuItems={fileMenu}
+              menuItems={changesMenu}
               {onfocuschange}
               onopen={openFile}
             />
