@@ -454,6 +454,12 @@ No test reaches the internet: LFS tests use a local remote.
       recently used one. Fixed with `LruCache`.
 - [x] Flatpak: `GitCli` ran Git in the sandbox, without the user's setup,
       and askpass could not work. Git now runs on the host.
+- [x] Open in: `defaultApp` could open a folder that is a bundle (a link in
+      the repository to a folder, or the repo folder). It now only selects a
+      folder in the file manager, on all systems (N9, CAN-97).
+- [x] Open in: the errors for a program showed the first token of the user's
+      command, and the log got it. They now show no text for an option-like
+      token and only a short file name for other tokens (N10, CAN-97).
 - [ ] Check the Flatpak on a Linux desktop by hand: Git on the host, askpass
       for HTTPS and SSH, and cancel of a fetch that waits for a prompt.
 - [x] The focus did not return to the previous element after a dialog or a

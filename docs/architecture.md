@@ -784,7 +784,7 @@ through a shell, and each start shows in the command log.
 | `fileManager` | Opens the repo folder (1)   | Selects the file or folder                 |
 | `terminal`    | Terminal in the repo folder | Terminal in the folder of the file         |
 | `editor`      | `<command> <repo>`          | `<command> <file>`                         |
-| `defaultApp`  | Opens the repo folder       | Opens the file with the OS default program |
+| `defaultApp`  | Selects the repo folder (2) | Opens the file with the OS default program |
 
 (1) On macOS, the file manager selects the repo folder in its parent folder.
 It does not open the folder. `/usr/bin/open` starts a folder that is a
@@ -794,6 +794,13 @@ quarantine flag, so Gatekeeper does not check it. A fixed list cannot know
 all bundle types, so macOS always selects. On Windows and Linux, a repo
 folder with a type from `EXECUTABLE_TYPES` is selected too, as a second
 guard.
+
+(2) `defaultApp` never opens a folder, on all systems. It selects the folder
+in the file manager, as `fileManager` does. A folder can be a bundle that
+macOS `open` starts, and the list of types is not complete. `resolve` follows
+symbolic links, so a link in the repository that points to a folder (and a
+submodule folder) is a folder here too. A folder of a type in
+`EXECUTABLE_TYPES` is still refused with an error.
 
 - File manager and default program use the Rust functions of
   `tauri-plugin-opener` (`reveal_item_in_dir`, `open_path`). The plugin is
@@ -842,6 +849,12 @@ Commands from a setting:
   repository is refused.
 - A program that starts with `-` is refused. In the Flatpak,
   `flatpak-spawn` would read it as its own option.
+- The errors for a program do not show the user's text, because the
+  command can contain a secret and the error goes to the log. The error for
+  a program that starts with `-` has no text from the command. The errors
+  for a program that is not found, relative, or inside the repository show
+  only the file name part of the program (what follows the last `/` or `\`),
+  cut to 64 characters.
 - The error for a quote that is not closed does not contain the command,
   because the command can contain a secret and the error goes to the log.
 - The editor gets the path as the last argument. A terminal command gets no
