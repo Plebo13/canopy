@@ -1,6 +1,6 @@
 <script lang="ts">
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
-  import { isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
+  import { countLabel, isParent, parentIndex, rowCommit, trackInfo, type Row } from '../branches'
   import { formatTime } from '../history'
   import { localChangesLabel, type ViewMode } from '../navigation'
   import { worktreeEntries } from '../openIn'
@@ -37,6 +37,10 @@
     /** Called when a row is selected, with the commit it points to. */
     onshowcommit: (hash: string) => void
   } = $props()
+
+  const ICON_SIZE = 14
+  /** Deeper rows keep the indent of this level: a very long name must not push rows out of view. */
+  const MAX_INDENT_LEVEL = 12
 
   const idPrefix = `ref-${Math.random().toString(36).slice(2)}-`
   const rowId = (key: string) => idPrefix + encodeURIComponent(key)
@@ -260,6 +264,8 @@
     switch (row.kind) {
       case 'section':
         return row.label
+      case 'folder':
+        return row.path
       case 'branch':
       case 'remoteBranch':
         return row.branch.name
@@ -298,7 +304,8 @@
         break
       case 'ArrowLeft':
         event.preventDefault()
-        if (isParent(row) && branches.isOpen(row)) branches.toggle(row)
+        // With a filter, everything is open and stays so: Left moves to the parent, as on a leaf.
+        if (isParent(row) && branches.isOpen(row) && !branches.filtering) branches.toggle(row)
         else if (parentIndex(rows, index) !== -1) select(parentIndex(rows, index))
         break
       case 'Enter':
@@ -478,19 +485,30 @@
         aria-selected={row.key === branches.focusedKey}
         aria-expanded={isParent(row) ? branches.isOpen(row) : undefined}
         data-index={index}
-        style:padding-left="{(row.level - 1) * 14 + 6}px"
+        style:padding-left="{(Math.min(row.level, MAX_INDENT_LEVEL) - 1) * 14 + 6}px"
       >
-        {#if isParent(row)}
-          <span class="twisty" aria-hidden="true">{branches.isOpen(row) ? '▾' : '▸'}</span>
-        {/if}
+        <!-- Rows without children keep the space, so the icons line up. -->
+        <span class="twisty" aria-hidden="true">
+          {#if isParent(row)}{branches.isOpen(row) ? '▾' : '▸'}{/if}
+        </span>
         {#if row.kind === 'section'}
           <span class="name">{row.label}</span>
-          <span class="count">{row.count}</span>
+          <span class="count" aria-hidden="true">{row.count}</span>
+          <span class="sr-only">{countLabel(row)}</span>
+        {:else if row.kind === 'folder'}
+          <span class="row-icon" aria-hidden="true">
+            <Icon name={branches.isOpen(row) ? 'folder-open' : 'folder'} size={ICON_SIZE} />
+          </span>
+          <span class="name" title={row.path}>{row.name}</span>
+          <span class="count" aria-hidden="true">{row.count}</span>
+          <span class="sr-only">{countLabel(row)}</span>
         {:else if row.kind === 'branch'}
           {@const track = trackInfo(row.branch.upstream)}
-          <span class="mark" aria-hidden="true">{row.branch.current ? '●' : ''}</span>
+          <span class="row-icon" class:current={row.branch.current} aria-hidden="true">
+            <Icon name="git-branch" size={ICON_SIZE} />
+          </span>
           <span class="name" class:current={row.branch.current} title={row.branch.name}>
-            {row.branch.name}
+            {row.label}
           </span>
           {#if row.branch.current}<span class="sr-only">(current branch)</span>{/if}
           {#if track}
@@ -500,6 +518,7 @@
             </span>
           {/if}
         {:else if row.kind === 'remote'}
+          <span class="row-icon" aria-hidden="true"><Icon name="cloud" size={ICON_SIZE} /></span>
           <span class="remote-info">
             <span class="name">{row.remote.name}</span>
             {#each urlLines(row.remote.fetchUrls, row.remote.pushUrls) as url (url)}
@@ -507,8 +526,12 @@
             {/each}
           </span>
         {:else if row.kind === 'remoteBranch'}
-          <span class="name" title={row.branch.shortName}>{row.branch.name}</span>
+          <span class="row-icon" aria-hidden="true">
+            <Icon name="git-branch" size={ICON_SIZE} />
+          </span>
+          <span class="name" title={row.branch.shortName}>{row.label}</span>
         {:else if row.kind === 'tag'}
+          <span class="row-icon" aria-hidden="true"><Icon name="tag" size={ICON_SIZE} /></span>
           <span
             class="name"
             title={row.tag.annotated ? `${row.tag.name} (annotated)` : row.tag.name}
@@ -516,9 +539,13 @@
             {row.tag.name}
           </span>
         {:else if row.kind === 'stash'}
+          <span class="row-icon" aria-hidden="true"><Icon name="archive" size={ICON_SIZE} /></span>
           <span class="name" title={row.stash.message}>{row.stash.message}</span>
           <span class="count">{formatTime(row.stash.time)}</span>
         {:else if row.kind === 'worktree'}
+          <span class="row-icon" aria-hidden="true">
+            <Icon name="folder-tree" size={ICON_SIZE} />
+          </span>
           <span class="remote-info">
             <span class="name" class:current={isThisRepo(row.worktree.path)}>
               {row.worktree.branch ?? `detached at ${row.worktree.head?.slice(0, 7) ?? '?'}`}
@@ -728,11 +755,14 @@
     font-size: 10px;
   }
 
-  .mark {
-    width: 12px;
-    font-size: 8px;
+  .row-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--color-text-muted);
+  }
+
+  .row-icon.current {
     color: var(--color-accent);
-    text-align: center;
   }
 
   .name {
@@ -745,16 +775,6 @@
 
   .name.current {
     font-weight: 600;
-  }
-
-  .row.tag .name,
-  .row.stash .name,
-  .row.remoteBranch .name {
-    padding-left: 16px;
-  }
-
-  .row.remoteBranch .name {
-    padding-left: 4px;
   }
 
   .remote-info {

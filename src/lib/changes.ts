@@ -53,6 +53,16 @@ export function splitStatus(status: Status): ChangeLists {
   return { unstaged: unstaged.sort(byPath), staged: staged.sort(byPath) }
 }
 
+/**
+ * Whether the file of an entry is in the working tree, for "Open in". A file that is staged
+ * as added but deleted in the working tree is not. A deletion that is staged is not either.
+ */
+export function inWorkingTree(entry: StatusEntry): boolean {
+  if (entry.unstaged === 'deleted') return false
+  if (entry.staged === 'deleted' && entry.unstaged === 'unmodified') return false
+  return !(entry.kind.type === 'unmerged' && entry.kind.conflict === 'bothDeleted')
+}
+
 /** One letter for a change, as in `git status --short`. */
 export function stateLetter(state: EntryState): string {
   const letters: Record<EntryState, string> = {

@@ -329,7 +329,7 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       "Local Changes" and "All Commits" in the sidebar replace the
       History/Changes switch. The sidebar, the commit list and the file tree
       of the commit details can be resized.
-- [ ] Sidebar: branches in folders by `/`, icons per row kind, ahead and
+- [x] Sidebar: branches in folders by `/`, icons per row kind, ahead and
       behind counts as `1↓ 2↑`.
 - [x] One file tree for the Changes view and the commit details: folders,
       status badges, tree/list toggle, keyboard navigation, multi-select.
@@ -342,13 +342,10 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       tab shows the folders of the commit, loaded one level at a time.
 - [x] Changes view: Unstaged and Staged as trees, the diff on the right, the
       commit box below the diff.
-- [~] Branch graph lanes (moved from phase 7): one lane per line of descent,
-  with merge and fork edges. An option shows all branches, not only
-  `HEAD`. The graph is computed page by page; Canopy never loads the full
-  history. The list gets the columns Subject, Author, Hash and Date.
-  Done: the backend option (`log_open` with `scope: 'all'`). It does not
-  show the stash, notes, prefetch and other internal refs. To do: the
-  lanes and the columns (G-2).
+- [x] Branch graph lanes (moved from phase 7): one lane per line of descent,
+      with merge and fork edges. An option shows all branches, not only
+      `HEAD`. The graph is computed page by page; Canopy never loads the full
+      history. The list gets the columns Subject, Author, Hash and Date.
 - [x] Merge banner: "Merging branch 'X' into 'Y'. Fix N conflicts and then
       continue." with Abort and Continue. Same for cherry-pick and revert.
 - [x] Conflict overview: for the selected file, one card per side with the
@@ -457,34 +454,58 @@ No test reaches the internet: LFS tests use a local remote.
       recently used one. Fixed with `LruCache`.
 - [x] Flatpak: `GitCli` ran Git in the sandbox, without the user's setup,
       and askpass could not work. Git now runs on the host.
+- [x] Open in: `defaultApp` could open a folder that is a bundle (a link in
+      the repository to a folder, or the repo folder). It now only selects a
+      folder in the file manager, on all systems (N9, CAN-97).
+- [x] Open in: the errors for a program showed the first token of the user's
+      command, and the log got it. They now show no text for an option-like
+      token and only a short file name for other tokens (N10, CAN-97).
 - [ ] Check the Flatpak on a Linux desktop by hand: Git on the host, askpass
       for HTTPS and SSH, and cancel of a fetch that waits for a prompt.
 - [x] The focus did not return to the previous element after a dialog or a
       menu closed. Fixed with `openModal` and `ContextMenu` (`src/lib/focus.ts`).
 - [x] Cmd/Ctrl+Enter committed only from the subject field. It now also works
       from the description field and from the lists of files.
+- [x] Changes view: Delete discarded the last file shown in the diff, not the
+      row that the tree had focused. It now acts on the focused row (a folder
+      row discards the files in it) and still asks first. (CAN-82)
+- [x] Changes view: Backspace or Delete on the Tree/List button or on a row
+      button opened the discard dialog. The key now works only on the tree
+      itself. (CAN-82)
+- [x] The focus went to `<body>` after a whole-side resolve and after Continue
+      or Abort of a merge, cherry-pick or revert. It now goes to the next
+      conflicted row, or to the file list. (CAN-82)
+- [x] The commit details pane unmounted when the history reloaded, and a
+      focused tab or row lost the focus. The pane now stays while the
+      history reloads. (CAN-82)
+- [x] The banner kept the names of the first commit of a multi-commit
+      cherry-pick or revert. The names are read again for each step. (CAN-82)
+- [ ] The banner key for a step uses HEAD and Git's prepared message, because
+      `head_info` has no hash of `CHERRY_PICK_HEAD` or `REVERT_HEAD`. Add
+      `sequence_head` to `HeadInfo` and key on it. (CAN-82)
+- [x] Commit details: the subject, the author and the message now use
+      `dir="auto"` for right-to-left text. (CAN-82)
+- [x] File Tree tab: Retry did nothing after a load error on a commit change.
+      Fixed in `TreeAt.show()`. (CAN-82)
+- [x] File Tree tab: Copy path had no feedback for screen readers. A polite
+      status region now says that the path was copied, or that it was not. (CAN-82)
+- [x] "Open in" entries were active for files that are not in the working
+      tree: a staged file that is deleted on disk, and files that a commit
+      deleted. (CAN-82)
+- [x] The focus did not return to the Settings button after the dialog closed
+      when a mouse click had not focused the button. (CAN-82)
+- [x] Sidebar: the saved folder state dropped the newest folder after 1000
+      keys, and kept keys of folders that are gone. (CAN-82)
+- [x] Sidebar: Left, Enter and a click on the arrow changed the hidden saved
+      state while a filter was set. They do nothing now. (CAN-82)
+- [x] Sidebar: a screen reader said "renovate 3". It now says "3 branches".
+      (CAN-82)
+- [ ] File Tree tab: holding an arrow key loads one file per row. A short
+      delay would save Git calls. The highlight code joins the lines and
+      splits them again. Both are small. (CAN-82)
 - [ ] Check the shortcuts by hand in the built app on Windows and Linux. In
       particular, Ctrl+Tab can be taken by the OS or the web view. Cmd/Ctrl+Alt+Arrow
       switches tabs too.
-- [ ] Changes view: Delete discards the last file shown in the diff, not
-      the row that has the focus. The dialog still asks first and names the
-      file (CAN-82).
-- [ ] Changes view: Backspace on the Tree/List toggle or on a row button
-      opens the discard dialog (CAN-82).
-- [ ] Conflicts: the focus goes to the page body after you take a whole
-      side, and after Continue (CAN-82).
-- [ ] Commit details: the focus goes to the page body when the history
-      loads again (CAN-82).
-- [ ] Merge banner: a cherry-pick or revert of more than one commit, started
-      in a terminal, keeps the name of the first commit (CAN-82).
-- [ ] Commit details: the subject, the author and the message do not set
-      the text direction, so right-to-left text can show in the wrong
-      order (CAN-82).
-- [ ] File Tree tab: when the folders of a newly selected commit do not load,
-      Retry does nothing. The error stays until you select another commit and
-      go back (CAN-82).
-- [ ] File Tree tab: Copy path gives no feedback to a screen reader. After a
-      failed copy, the error icon stays when you select another file (CAN-82).
 - [x] File tree at a commit: a short hash can resolve to a tag or a branch
       with the same name, not to the commit. Fixed: `tree_list` and `file_at`
       accept only full hashes (CAN-84).
@@ -492,21 +513,24 @@ No test reaches the internet: LFS tests use a local remote.
       partial clone, the list can fetch blobs from the remote only to get the
       sizes. Fixed: a missing blob has no size, and `ls-tree` does not fetch
       (CAN-84).
-- [ ] File tree at a commit: one very long `ls-tree` record has no size
-      limit, and its error text is not cut (CAN-91).
-- [ ] File tree at a commit: a full hash is accepted when its length is not
-      the hash length of the repository (CAN-92).
+- [x] File tree at a commit: one very long `ls-tree` record had no size
+      limit, and its error text was not cut. Fixed: one record is at most
+      64 KiB, and the error text is cut (CAN-91).
+- [x] File tree at a commit: a full hash was accepted when its length was
+      not the hash length of the repository. Fixed: the object ID checks
+      accept only the hash length of the repository (CAN-92).
 - [x] Open in, macOS: when the repo folder has a program name (for example
       `Tool.app`), "File manager" starts that folder as a program. It must
       show the folder. Fixed in CAN-80. `main` had this bug from 2026-12-03
       20:12 to 2026-12-04 06:21 UTC. No release was made in that time.
-- [ ] Open in: "Open with default app" on a symlink to a folder in the repo
-      opens the folder. On macOS, a folder of a bundle type that Canopy does
-      not know can start as a program (CAN-97).
-- [ ] Open in: some errors contain the first word of the terminal or editor
-      command, and these errors go to the log (CAN-97).
 - [ ] Open in: a file path that is not valid UTF-8 cannot be opened. This is
       a known limit.
+- [ ] Commit list: lanes after the twelfth are cut off at the edge of the
+      graph column (CAN-102).
+- [ ] Commit list: the column headers are not grid column headers, so a
+      screen reader does not connect them to the cells (CAN-102).
+- [ ] Commit list: "All branches / Current branch" is one setting for all
+      repositories, not one per repository (CAN-102).
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
       The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and

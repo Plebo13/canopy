@@ -228,6 +228,13 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   `--track` or `--no-track`.
 - The sidebar is one ARIA tree with one focus stop. Long lists show 500 rows
   each; the filter finds the rest.
+- `buildRows` (`src/lib/branches.ts`) groups local and remote branch names
+  into folders at every `/`. The cap of 500 applies to the branches of a list
+  before the grouping. A folder key is `folder:<list>:<path>`; Git does not
+  allow `:` in ref names, so keys of different lists cannot collide. A branch
+  and a folder can have the same name; their keys differ. The collapsed keys
+  of a repository are saved in `localStorage`. The filter matches the full
+  branch name and opens all folders.
 
 ### Commit history
 
@@ -252,14 +259,52 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   tags are told apart without guessing. The result does not depend on the
   user's `log.decorate` setting.
 - Values from the UI that go to Git as revisions (commit hashes) must be
-  full hexadecimal hashes: 40 digits (SHA-1) or 64 digits (SHA-256). This
-  stops them from being read as options. Git reads an abbreviated hash as a
-  ref name first, so a tag named like a short hash could show a different
-  commit. Canopy refuses abbreviated hashes for this reason.
+  full hexadecimal hashes of the length that the repository uses: 40 digits
+  for SHA-1, 64 digits for SHA-256. This stops them from being read as
+  options. Git reads an abbreviated hash as a ref name first, so a tag named
+  like a short hash could show a different commit. In a SHA-1 repository, a
+  tag can also have 64 hex digits as its name. Canopy refuses all of these.
+  `GitCli::validate_object_id` does the check. It reads the hash algorithm
+  once per repository path with `git rev-parse --show-object-format` and
+  keeps it in memory, so later checks start no Git process. The entry is
+  dropped when the repository leaves the list, is added again, or is made
+  by init or clone. A hash with the length of the other algorithm makes
+  Canopy ask Git once more, so a folder that was replaced behind Canopy's
+  back is found.
 - Commit details show the changes against the first parent. Merges are shown
   like that too. At most 5000 files are listed.
 - The list renders only the visible rows (`CommitList.svelte`). It loads the
   next page when fewer than 100 loaded rows are left below the viewport.
+  It has a header with the columns Subject, Author, Hash and Date, and the
+  choice "All branches / Current branch". The choice sets the scope of
+  `log_open` and is saved in `localStorage` (`canopy.historyScope`). The
+  default is all branches.
+- The branch graph lanes are computed in the frontend, one page at a time
+  (`src/lib/graph.ts`, pure functions). The history store (`History`) calls
+  `layoutPage` for each page that `log_next` returns.
+  - The state is one list of lanes. Each lane holds the hash of the commit
+    that it waits for, and a colour index. The state is all that moves from
+    one page to the next, so the full history is never loaded. A page
+    boundary in the middle of a merge needs nothing more: the lane of the
+    second parent is in the state.
+  - For each commit, the layout takes the leftmost lane that waits for it.
+    If no lane waits, the commit is a branch tip and opens a new lane.
+    The first parent keeps the lane of the commit. Each other parent joins a
+    lane that already waits for it, or opens a new lane in the first free
+    column. A commit without a parent frees its lane. A parent that is
+    never listed (a shallow clone) leaves its lane open to the end.
+  - When more than one lane waits for one commit (a fork), the lanes meet in
+    the leftmost lane at that commit. This keeps the main line on the left.
+  - A new lane takes the next colour of the 8 lane colours (`--lane-1` to
+    `--lane-8`), round robin, and skips colours that an open lane uses.
+  - A row has the dot column, the colour, a merge flag and a list of edges.
+    An edge is `through` (a lane passes the row), `in` (from the top to the
+    dot) or `out` (from the dot to the bottom). `CommitGraph.svelte` draws
+    each visible row as one SVG. The graph column shows at most 12 lanes;
+    lanes further right are cut off.
+  - File history (`FileHistory`) does not give a graph: its commits are a
+    subset of the history, so the parents do not match the rows. The list
+    has no graph column then.
 - A history reloads when its tab is shown, the window gets focus, or a
   change finishes, but only if a ref moved. `ref_fingerprint` hashes the
   same ref snapshot that the journal uses (`HEAD`, branches, remote
@@ -568,6 +613,9 @@ server on `127.0.0.1`. No test reaches the internet.
   entries is complete. The File Tree tab keeps the flag for each loaded
   folder (also in the list cache) and shows the note "Only the first 50,000
   entries are shown." after the last entry of that folder.
+- One entry (one `ls-tree` record) is at most 64 KiB. A longer entry is an
+  error, and Canopy stops Git. An error text shows at most the first 200
+  bytes of the entry.
 - Each entry is a file, a folder, a link (mode `120000`) or a submodule
   (a gitlink, mode `160000`). Files and links usually have a size; folders
   and submodules do not.
@@ -582,8 +630,8 @@ server on `127.0.0.1`. No test reaches the internet.
   there is no text, and `git cat-file -s` gives the size. A file with a NUL
   byte in its first 8000 bytes, or one that is not UTF-8, is binary and has
   no text. Line endings stay as they are in the commit.
-- `commit` must be a full hexadecimal hash (40 or 64 digits), never an
-  abbreviated hash (see "Commit history" above). A hash has no colon, so Git
+- `commit` must be a full hexadecimal hash of the repository's length (40 or
+  64 digits), never an abbreviated hash (see "Commit history" above). A hash has no colon, so Git
   splits `<commit>:<path>` at the first colon, and no argument can start
   with `-`. Paths come after `--` and are literal (`GIT_LITERAL_PATHSPECS`).
 - The parser reads the `-z` output, so names with newlines, tabs, `#` or a
@@ -736,7 +784,7 @@ through a shell, and each start shows in the command log.
 | `fileManager` | Opens the repo folder (1)   | Selects the file or folder                 |
 | `terminal`    | Terminal in the repo folder | Terminal in the folder of the file         |
 | `editor`      | `<command> <repo>`          | `<command> <file>`                         |
-| `defaultApp`  | Opens the repo folder       | Opens the file with the OS default program |
+| `defaultApp`  | Selects the repo folder (2) | Opens the file with the OS default program |
 
 (1) On macOS, the file manager selects the repo folder in its parent folder.
 It does not open the folder. `/usr/bin/open` starts a folder that is a
@@ -746,6 +794,13 @@ quarantine flag, so Gatekeeper does not check it. A fixed list cannot know
 all bundle types, so macOS always selects. On Windows and Linux, a repo
 folder with a type from `EXECUTABLE_TYPES` is selected too, as a second
 guard.
+
+(2) `defaultApp` never opens a folder, on all systems. It selects the folder
+in the file manager, as `fileManager` does. A folder can be a bundle that
+macOS `open` starts, and the list of types is not complete. `resolve` follows
+symbolic links, so a link in the repository that points to a folder (and a
+submodule folder) is a folder here too. A folder of a type in
+`EXECUTABLE_TYPES` is still refused with an error.
 
 - File manager and default program use the Rust functions of
   `tauri-plugin-opener` (`reveal_item_in_dir`, `open_path`). The plugin is
@@ -794,6 +849,12 @@ Commands from a setting:
   repository is refused.
 - A program that starts with `-` is refused. In the Flatpak,
   `flatpak-spawn` would read it as its own option.
+- The errors for a program do not show the user's text, because the
+  command can contain a secret and the error goes to the log. The error for
+  a program that starts with `-` has no text from the command. The errors
+  for a program that is not found, relative, or inside the repository show
+  only the file name part of the program (what follows the last `/` or `\`),
+  cut to 64 characters.
 - The error for a quote that is not closed does not contain the command,
   because the command can contain a secret and the error goes to the log.
 - The editor gets the path as the last argument. A terminal command gets no

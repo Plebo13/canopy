@@ -1,7 +1,8 @@
 import { commitFileDiff, type FileDiff } from '../api/diff'
 import { errorMessage } from '../api/git'
 import * as api from '../api/history'
-import type { Commit, CommitDetails, FileChange } from '../api/history'
+import type { Commit, CommitDetails, FileChange, LogScope } from '../api/history'
+import { emptyGraph, layoutPage, maxWidth, type GraphRow, type GraphState } from '../graph'
 import { LruCache } from '../lru'
 
 /** Commits per request. */
@@ -16,12 +17,37 @@ const DIFF_CACHE_SIZE = 30
 /** Wait this long after the selection changes before loading details. */
 const DETAILS_DELAY_MS = 60
 
+const SCOPE_KEY = 'canopy.historyScope'
+
+/** Read the saved scope of the history. It is `all` unless `head` was chosen. */
+export function loadScope(): LogScope {
+  try {
+    return localStorage.getItem(SCOPE_KEY) === 'head' ? 'head' : 'all'
+  } catch {
+    return 'all'
+  }
+}
+
+function saveScope(scope: LogScope): void {
+  try {
+    localStorage.setItem(SCOPE_KEY, scope)
+  } catch {
+    // Storage is full or blocked: the choice just does not persist.
+  }
+}
+
 /** The tabs of the commit details. Add `fileTree` here when the File Tree tab exists. */
 export type DetailsTab = 'commit' | 'changes' | 'tree'
 
 /** The history of one repository, loaded page by page. One per open tab. */
 export class History {
   commits = $state.raw<Commit[]>([])
+  /** The graph row of each commit in `commits`, same index. */
+  graph = $state.raw<GraphRow[]>([])
+  /** The most columns of any loaded row, at least 1. */
+  graphWidth = $state(1)
+  /** `all`: all branches, remote branches and tags. `head`: only the current branch. */
+  scope = $state<LogScope>(loadScope())
   done = $state(false)
   loading = $state(false)
   error = $state<string | null>(null)
@@ -38,12 +64,21 @@ export class History {
   diff = $state.raw<FileDiff | null>(null)
   diffError = $state<string | null>(null)
 
-  selectedCommit = $derived(this.commits[this.selected] ?? null)
+  /** The selected commit while the history reloads. `null` at all other times. */
+  private kept = $state.raw<Commit | null>(null)
+  /**
+   * The commit that the details show. While `reload` runs, the list is empty, and this stays
+   * the commit that was selected before. So the details pane stays in the page, and a focused
+   * tab or row in it keeps the focus.
+   */
+  selectedCommit = $derived(this.commits[this.selected] ?? this.kept)
   /** The selected file, if the selected commit changes it. */
   selectedFile = $derived(this.details?.files.find((f) => f.path === this.selectedPath) ?? null)
 
   readonly repo: string
   private streamId: number | null = null
+  /** The open lanes after the last loaded commit. */
+  private graphState: GraphState = emptyGraph
   /** The refs when the history was loaded (see `ref_fingerprint`). */
   private fingerprint: string | null = null
   /** `error` was set by `checkForChanges`, so the next good check clears it. */
@@ -58,12 +93,16 @@ export class History {
     this.repo = repo
   }
 
-  /** Starts the history again from HEAD. Keeps the selected commit if it is still there. */
+  /** Starts the history again from the top. Keeps the selected commit if it is still there. */
   async reload(): Promise<void> {
     const keep = this.selectedCommit?.hash
+    this.kept = this.selectedCommit
     this.closeStream()
     const generation = ++this.generation
     this.commits = []
+    this.graph = []
+    this.graphWidth = 1
+    this.graphState = emptyGraph
     this.done = false
     this.error = null
     this.errorFromCheck = false
@@ -72,7 +111,7 @@ export class History {
       // Read the refs first: a ref that moves while the log loads is seen
       // by the next check.
       const fingerprint = await api.refFingerprint(this.repo)
-      const id = await api.logOpen(this.repo)
+      const id = await api.logOpen(this.repo, this.scope)
       if (generation !== this.generation) {
         void api.logClose(id)
         return
@@ -83,13 +122,24 @@ export class History {
       if (generation === this.generation) {
         this.error = errorMessage(err)
         this.loading = false
+        this.kept = null
       }
       return
     }
     this.loading = false
     await this.loadMore()
+    // A newer reload has its own `kept`, and does the selection.
+    if (generation !== this.generation) return
     const index = keep ? this.commits.findIndex((c) => c.hash === keep) : -1
     this.select(index === -1 ? 0 : index)
+  }
+
+  /** Shows all branches or only the current one, and loads the history again. */
+  async setScope(scope: LogScope): Promise<void> {
+    if (scope === this.scope) return
+    this.scope = scope
+    saveScope(scope)
+    await this.reload()
   }
 
   /** Loads the next page, if there is one and no load is running. */
@@ -100,7 +150,11 @@ export class History {
     try {
       const page = await api.logNext(this.streamId, PAGE_SIZE)
       if (generation !== this.generation) return
+      const laid = layoutPage(this.graphState, page.commits)
+      this.graphState = laid.state
       this.commits = this.commits.concat(page.commits)
+      this.graph = this.graph.concat(laid.rows)
+      this.graphWidth = Math.max(this.graphWidth, maxWidth(laid.rows))
       this.done = page.done
       if (page.done) this.streamId = null
     } catch (err) {
@@ -134,6 +188,7 @@ export class History {
 
   select(index: number): void {
     clearTimeout(this.detailsTimer)
+    this.kept = null
     if (index < 0 || index >= this.commits.length) {
       this.selected = -1
       this.details = null
@@ -144,9 +199,11 @@ export class History {
     }
     this.selected = index
     this.detailsError = null
+    const hash = this.commits[index].hash
+    // The same commit again, for example after a reload: keep what the pane shows.
+    if (this.details?.hash === hash) return
     this.diff = null
     this.diffError = null
-    const hash = this.commits[index].hash
     const cached = this.detailsCache.get(hash)
     clearTimeout(this.detailsTimer)
     if (cached) {

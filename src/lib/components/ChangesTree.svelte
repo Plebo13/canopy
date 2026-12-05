@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DiffSide } from '../api/worktree'
-  import type { ChangeItem } from '../changes'
+  import { inWorkingTree, type ChangeItem } from '../changes'
   import {
     filesUnder,
     fromEntryState,
@@ -49,13 +49,6 @@
     return filesUnder(node).flatMap((id) => byId.get(id) ?? [])
   }
 
-  /** Actions apply to the selected rows of this list, or to the focused row. */
-  function targets(): ChangeItem[] {
-    const chosen = changes.selectedIn(area)
-    if (chosen.length > 0) return chosen
-    return changes.focused?.area === area ? [changes.focused] : []
-  }
-
   function primary(rows: ChangeItem[]) {
     if (staged) void changes.unstage(rows)
     else void changes.stage(rows)
@@ -72,11 +65,15 @@
     primary(chosen.length > 0 ? chosen : row ? [row] : [])
   }
 
-  /** The tree owns the arrow keys, Enter and Space. Delete discards, as before. */
-  function onkeydown(event: KeyboardEvent) {
-    if (staged || (event.key !== 'Delete' && event.key !== 'Backspace')) return
-    event.preventDefault()
-    discard(targets())
+  /**
+   * Delete and Backspace on the tree discard the selected files. With no selection they
+   * discard the row that the tree has focused, which is a folder row or a file row. The
+   * dialog in `changes.discard` still asks first.
+   */
+  function ondelete(node: TreeNode) {
+    if (staged) return
+    const chosen = changes.selectedIn(area)
+    discard(chosen.length > 0 ? chosen : itemsOf(node))
   }
 
   const primaryLabel = $derived(staged ? 'Unstage' : 'Stage')
@@ -103,9 +100,7 @@
       {/if}
     </span>
   </header>
-  <!-- The tree handles its own keys. This handler adds Delete for discard. -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="tree" {onkeydown}>
+  <div class="tree">
     <FileTree
       {entries}
       label="{title} files"
@@ -114,13 +109,16 @@
       {focusId}
       empty={staged ? 'No staged changes.' : 'No unstaged changes.'}
       {onopen}
+      {ondelete}
       menuItems={onopenin &&
-        ((file) =>
-          fileMenuItems(file.path, onopenin, {
+        ((file) => {
+          const item = byId.get(file.id)
+          return fileMenuItems(file.path, onopenin, {
             hasEditor: settings.hasEditor,
-            // A deleted file is not in the working tree.
-            exists: file.status !== 'deleted',
-          }))}
+            // The working tree decides, not the list: a staged file can be gone from the disk.
+            exists: item ? inWorkingTree(item.entry) : file.status !== 'deleted',
+          })
+        })}
       onfocuschange={(node) => {
         if (node?.kind === 'file') changes.focusFile(area, node.id)
       }}

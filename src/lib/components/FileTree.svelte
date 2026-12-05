@@ -43,6 +43,7 @@
     ontoggle,
     onopen,
     onfocuschange,
+    ondelete,
   }: {
     /** The files, and the folders that load later. Replace the array to change the tree. */
     entries: readonly TreeEntry[]
@@ -80,6 +81,12 @@
     onopen?: (file: FileNode) => void
     /** The focused row changed. `null` when there is none. */
     onfocuschange?: (node: TreeNode | null) => void
+    /**
+     * Delete or Backspace while the tree itself has the keyboard focus. It gets the focused
+     * row, never a row that the caller showed earlier. A button inside the tree, such as a
+     * row action, does not trigger it. The caller must confirm a destructive action.
+     */
+    ondelete?: (node: TreeNode) => void
   } = $props()
 
   /** Row height in pixels. It matches `--row-height`; the virtual list needs the number. */
@@ -322,6 +329,13 @@
         if (!row) return
         event.preventDefault()
         moveTo(here, 'toggle')
+        return
+      case 'Delete':
+      case 'Backspace':
+        // Only the tree itself counts. A button in a row has its own meaning for the key.
+        if (!ondelete || event.target !== event.currentTarget || !row || !isFocusable(row)) return
+        event.preventDefault()
+        ondelete(row.node)
         return
       case 'a':
       case 'A':

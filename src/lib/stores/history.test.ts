@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Commit } from '../api/history'
-import { History } from './history.svelte'
+import { History, loadScope } from './history.svelte'
 
 const commit = (n: number): Commit => ({
   hash: n.toString(16).padStart(40, '0'),
@@ -192,5 +192,132 @@ describe('History select out of range', () => {
     expect(calls.filter((c) => c === 'commit_details')).toHaveLength(before)
     expect(history.selected).toBe(-1)
     expect(history.details).toBeNull()
+  })
+})
+
+describe('History graph and scope', () => {
+  /**
+   * A backend with a side branch: M merges F into main, in pages of any size.
+   * Returns the arguments of every `log_open`.
+   */
+  function mockGraphBackend() {
+    const opened: unknown[] = []
+    const list: Commit[] = [
+      { ...commit(1), hash: 'M', parents: ['B', 'F'] },
+      { ...commit(2), hash: 'F', parents: ['A'] },
+      { ...commit(3), hash: 'B', parents: ['A'] },
+      { ...commit(4), hash: 'A', parents: [] },
+    ]
+    let offset = 0
+    mockIPC((cmd, args) => {
+      if (cmd === 'ref_fingerprint') return 'a'
+      if (cmd === 'log_open') {
+        opened.push(args)
+        offset = 0
+        return 7
+      }
+      if (cmd === 'log_next') {
+        const count = (args as { count: number }).count
+        const commits = list.slice(offset, offset + count)
+        offset += commits.length
+        return { commits, done: offset >= list.length }
+      }
+      return null
+    })
+    return opened
+  }
+
+  afterEach(() => localStorage.clear())
+
+  it('lays out one row per commit and keeps the lanes between pages', async () => {
+    mockGraphBackend()
+    const history = new History('/repo')
+    await history.reload()
+    const whole = history.graph
+
+    expect(whole).toHaveLength(history.commits.length)
+    expect(whole.map((row) => row.lane)).toEqual([0, 1, 0, 0])
+    expect(whole[0].merge).toBe(true)
+    expect(history.graphWidth).toBe(2)
+  })
+
+  it('carries the lanes over a page boundary', async () => {
+    // 450 commits in a chain, so the second page starts in the lane of the first.
+    const chain = Array.from({ length: 450 }, (_, i) => ({
+      ...commit(i),
+      parents: i < 449 ? [commit(i + 1).hash] : [],
+    }))
+    let offset = 0
+    mockIPC((cmd, args) => {
+      if (cmd === 'ref_fingerprint') return 'a'
+      if (cmd === 'log_open') return 7
+      if (cmd === 'log_next') {
+        const commits = chain.slice(offset, offset + (args as { count: number }).count)
+        offset += commits.length
+        return { commits, done: offset >= chain.length }
+      }
+      return null
+    })
+    const history = new History('/repo')
+
+    await history.reload()
+    await history.loadMore()
+
+    expect(history.commits).toHaveLength(450)
+    expect(history.graph).toHaveLength(450)
+    expect(history.graph.every((row) => row.lane === 0)).toBe(true)
+    // Each commit has a line to its parent, also the last one of the first page.
+    expect(history.graph[299].edges.map((e) => e.kind)).toEqual(['in', 'out'])
+    expect(history.graph[449].edges.map((e) => e.kind)).toEqual(['in'])
+  })
+
+  it('opens the log with the saved scope, all branches by default', async () => {
+    const opened = mockGraphBackend()
+    const history = new History('/repo')
+    expect(history.scope).toBe('all')
+
+    await history.reload()
+
+    expect(opened).toEqual([{ repo: '/repo', scope: 'all' }])
+  })
+
+  it('reloads with the other scope and saves the choice', async () => {
+    const opened = mockGraphBackend()
+    const history = new History('/repo')
+    await history.reload()
+
+    await history.setScope('head')
+
+    expect(opened[1]).toEqual({ repo: '/repo', scope: 'head' })
+    expect(history.graph).toHaveLength(4)
+    expect(localStorage.getItem('canopy.historyScope')).toBe('head')
+    expect(new History('/other').scope).toBe('head')
+  })
+
+  it('does not reload when the scope is the same', async () => {
+    const opened = mockGraphBackend()
+    const history = new History('/repo')
+    await history.reload()
+
+    await history.setScope('all')
+
+    expect(opened).toHaveLength(1)
+  })
+
+  it('starts the graph again on reload', async () => {
+    mockGraphBackend()
+    const history = new History('/repo')
+    await history.reload()
+    const first = history.graph.map((row) => row.lane)
+
+    await history.reload()
+
+    expect(history.graph.map((row) => row.lane)).toEqual(first)
+    expect(history.graph).toHaveLength(history.commits.length)
+  })
+
+  it('falls back to all branches for a bad saved value', () => {
+    localStorage.setItem('canopy.historyScope', 'nonsense')
+    expect(loadScope()).toBe('all')
   })
 })

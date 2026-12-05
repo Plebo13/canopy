@@ -4,12 +4,14 @@ import { errorCode, errorMessage } from '../api/git'
 import * as ops from '../api/operations'
 import {
   buildRows,
-  DEFAULT_COLLAPSED,
   type Extras,
   isParent,
+  folderKeys,
+  loadCollapsed,
   remoteCheckout,
   type ParentRow,
   type Row,
+  saveCollapsed,
 } from '../branches'
 import { keySet, toggleKey } from '../changes'
 import { cancelOperation, newOpId } from '../api/worktree'
@@ -32,7 +34,7 @@ export class Branches {
   busyLabel = $state<string | null>(null)
 
   filter = $state('')
-  collapsed = $state.raw<ReadonlySet<string>>(keySet(DEFAULT_COLLAPSED))
+  collapsed = $state.raw<ReadonlySet<string>>(keySet())
   focusedKey = $state<string | null>(null)
 
   extras = $state.raw<Extras>({ stashes: [], worktrees: [] })
@@ -48,6 +50,7 @@ export class Branches {
 
   constructor(repo: string) {
     this.repo = repo
+    this.collapsed = loadCollapsed(repo)
   }
 
   async refresh(): Promise<void> {
@@ -71,12 +74,23 @@ export class Branches {
 
   // ---- Tree ----
 
+  /** A filter is set. Every list and folder shows open then, and none can be toggled. */
+  get filtering(): boolean {
+    return this.filter.trim() !== ''
+  }
+
+  /**
+   * Opens or closes a list or a folder, and saves it. While a filter is set, everything shows
+   * open and nothing changes on screen, so the saved state is left alone.
+   */
   toggle(row: ParentRow): void {
+    if (this.filtering) return
     this.collapsed = toggleKey(this.collapsed, row.key)
+    saveCollapsed(this.repo, this.collapsed, this.refs ? folderKeys(this.refs) : undefined)
   }
 
   isOpen(row: ParentRow): boolean {
-    return this.filter.trim() !== '' || !this.collapsed.has(row.key)
+    return this.filtering || !this.collapsed.has(row.key)
   }
 
   focus(key: string): void {

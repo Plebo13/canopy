@@ -174,6 +174,13 @@ export const settings = new Settings()
 /** Whether the settings dialog is open. The dialog and the status bar button share it. */
 class SettingsDialog {
   open = $state(false)
+  /** The button that opened the dialog. The focus goes back to it when the dialog closes. */
+  opener: HTMLElement | null = null
+
+  show(opener: HTMLElement | null = null): void {
+    this.opener = opener
+    this.open = true
+  }
 }
 
 export const settingsDialog = new SettingsDialog()

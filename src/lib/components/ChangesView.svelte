@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
-  import { repoPath } from '../api/worktree'
+  import { tick, untrack } from 'svelte'
+  import { repoPath, type DiffSide } from '../api/worktree'
   import { languageExtension } from '../languages'
   import type { OpenHandler } from '../openIn'
   import type { Changes } from '../stores/changes.svelte'
@@ -40,6 +40,44 @@
   let resolution = $state.raw<Resolution | null>(null)
   /** The merge editor is open for this file. It keeps its own state, also if the row changes. */
   let merging = $state.raw<Resolution | null>(null)
+  let root: HTMLElement | undefined = $state()
+  let diffPane: HTMLElement | undefined = $state()
+
+  /**
+   * Moves the keyboard focus into one file list, or into the other when that one has no
+   * rows. Without rows in both, the focus goes to the Changes view itself.
+   */
+  export function focusList(area: DiffSide = 'unstaged') {
+    const order: DiffSide[] = area === 'unstaged' ? ['unstaged', 'staged'] : ['staged', 'unstaged']
+    for (const side of order) {
+      const tree = root?.querySelector<HTMLElement>(
+        `[data-area="${side}"] [role="tree"], [data-area="${side}"] [role="listbox"]`,
+      )
+      if (tree) return tree.focus()
+    }
+    root?.focus()
+  }
+
+  /**
+   * Reads the status after a change to the file `key`. When the file has left the lists
+   * of conflicts, the overview goes away with its checkbox that had the focus. The focus
+   * moves to the next conflicted row, or to the file list when none is left.
+   */
+  async function afterChange(key: string) {
+    const index = changes.lists.unstaged.findIndex((item) => item.key === key)
+    await changes.refresh()
+    if (changes.focused?.key === key) return
+    // Do not take the focus from a place that the user chose, for example the commit message.
+    const active = document.activeElement
+    if (active && active !== document.body && !diffPane?.contains(active)) return
+    const rows = changes.lists.unstaged
+    const next =
+      rows.slice(Math.max(0, index)).find((i) => i.conflicted) ?? rows.find((i) => i.conflicted)
+    if (next && !changes.focused?.conflicted) changes.focusFile('unstaged', next.entry.path)
+    await tick()
+    focusList(changes.focused?.area ?? 'unstaged')
+  }
+
   $effect(() => {
     const key = conflictKey
     untrack(() => {
@@ -49,14 +87,15 @@
         return
       }
       const next = new Resolution(changes.repo, repoPath(item.entry))
-      next.onChanged = () => void changes.refresh()
+      next.onChanged = () => void afterChange(key)
       resolution = next
       void next.load()
     })
   })
 </script>
 
-<div class="changes">
+<!-- The view takes the focus when no file list has rows. It is not a tab stop. -->
+<div class="changes" tabindex="-1" bind:this={root}>
   {#if changes.error}
     <div class="error" role="alert">
       <div class="error-head">
@@ -72,7 +111,7 @@
   {/if}
   <div class="panes">
     <div class="lists" style:width="{listWidth}px">
-      <div class="list" style:height="{unstagedHeight}px">
+      <div class="list" data-area="unstaged" style:height="{unstagedHeight}px">
         <ChangesTree {changes} area="unstaged" {onopenin} />
       </div>
       <Splitter
@@ -83,7 +122,7 @@
         storageKey="changes-unstaged"
         label="Resize the unstaged files"
       />
-      <div class="list grow">
+      <div class="list grow" data-area="staged">
         <ChangesTree {changes} area="staged" {onopenin} />
       </div>
     </div>
@@ -95,7 +134,7 @@
       label="Resize the file lists"
     />
     <div class="work">
-      <div class="diff">
+      <div class="diff" bind:this={diffPane}>
         {#if resolution}
           <ConflictOverview {resolution} onopen={() => (merging = resolution)} {onsetup} />
         {:else}
@@ -117,6 +156,7 @@
 
 <style>
   .changes {
+    outline: none;
     height: 100%;
     min-height: 0;
     display: flex;

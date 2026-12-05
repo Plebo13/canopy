@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Hunk } from './api/diff'
 import type { Status, StatusEntry } from './api/worktree'
 import {
+  inWorkingTree,
   commitMessage,
   errorHint,
   hunkSelection,
@@ -144,5 +145,38 @@ describe('errorHint for remote operations', () => {
     expect(errorHint('fatal: Need to specify how to reconcile divergent branches.')).toContain(
       'pull.rebase',
     )
+  })
+})
+
+describe('inWorkingTree', () => {
+  const entry = (
+    staged: StatusEntry['staged'],
+    unstaged: StatusEntry['unstaged'],
+    kind: StatusEntry['kind'] = { type: 'ordinary' },
+  ) => ({ kind, path: 'a.txt', origPath: null, staged, unstaged, submodule: false }) as StatusEntry
+
+  it('is true for a changed file', () => {
+    expect(inWorkingTree(entry('unmodified', 'modified'))).toBe(true)
+    expect(inWorkingTree(entry('added', 'unmodified'))).toBe(true)
+    expect(inWorkingTree(entry('renamed', 'modified'))).toBe(true)
+  })
+
+  it('is false for a file that is deleted in the working tree, also when it is staged as added', () => {
+    expect(inWorkingTree(entry('unmodified', 'deleted'))).toBe(false)
+    expect(inWorkingTree(entry('added', 'deleted'))).toBe(false)
+    expect(inWorkingTree(entry('modified', 'deleted'))).toBe(false)
+  })
+
+  it('is false for a staged deletion', () => {
+    expect(inWorkingTree(entry('deleted', 'unmodified'))).toBe(false)
+  })
+
+  it('is false for a file that both sides of a conflict deleted', () => {
+    expect(
+      inWorkingTree(entry('unmerged', 'unmerged', { type: 'unmerged', conflict: 'bothDeleted' })),
+    ).toBe(false)
+    expect(
+      inWorkingTree(entry('unmerged', 'unmerged', { type: 'unmerged', conflict: 'bothModified' })),
+    ).toBe(true)
   })
 })

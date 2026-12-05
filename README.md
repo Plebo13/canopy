@@ -24,9 +24,13 @@ Canopy can do these things now:
   between the changes and the history. Drag the borders of the sidebar, the
   commit list and the file tree of a commit to resize them. Canopy saves the
   sizes.
-- Show the commit history of the current branch, with branches and tags.
-- Show the author, the short hash, the date and the subject of a commit in
-  a header. Use the tab **Commit** to read the metadata, the parents and the
+- Show the commit history with branches and tags. A graph on the left of the
+  list draws one coloured lane for each line of descent, with merge and fork
+  lines. A merge commit has a ring, other commits have a dot. The buttons
+  **All branches** and **Current branch** above the list choose which
+  commits to show. Canopy remembers the choice.
+- Show the subject, the author, the short hash and the date of each commit in
+  columns with a header. Use the tab **Commit** to read the metadata, the parents and the
   full message. Use the tab **Changes** to see the changed files as a tree
   and the diff of the selected file. Use the tab **File Tree** to browse all
   files of the commit. Open a folder to load it. Select a file to read it
@@ -43,8 +47,11 @@ Canopy can do these things now:
   the trees to resize them.
 - Stage and unstage files, folders, hunks and single lines. Discard changes.
 - Commit and amend. Hooks and commit signing work as in the terminal.
-- Show local branches, remote branches and tags in the sidebar. Local
-  branches show how many commits they are ahead of or behind their upstream.
+- Show local branches, remote branches and tags in the sidebar. A branch
+  name with `/` in it goes into a folder. Collapse a folder with a click on its
+  arrow, with Enter or with the Left arrow key. Canopy remembers the collapsed
+  folders of each repository. Local branches show how many commits they are
+  behind (`1↓`) and ahead (`2↑`) of their upstream.
 - Check out, create, rename and delete branches. Check out a remote branch
   as a new tracking branch. Check out a tag (detached `HEAD`).
 - Show the remotes of a repository with their fetch and push URLs.

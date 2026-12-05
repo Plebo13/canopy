@@ -9,7 +9,6 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::conflict::{BINARY_CHECK_BYTES, is_binary};
-use super::log::validate_full_object_id;
 use super::{GitCli, GitError, RepoPath};
 
 /// Larger files are not loaded; [`FileBlob::truncated`] is set.
@@ -18,6 +17,14 @@ pub const MAX_FILE_AT_BYTES: usize = 5 * 1024 * 1024;
 /// [`GitCli::tree_list`] returns at most this many entries of one folder.
 /// If a folder has more, Git is stopped and the list ends at this length.
 pub const MAX_TREE_ENTRIES: usize = 50_000;
+
+/// One `ls-tree` record (mode, object, size and path) is at most this long.
+/// A longer record is an error and Git is stopped. A path of this length is
+/// far beyond what a file system allows.
+pub const MAX_TREE_RECORD_BYTES: usize = 64 * 1024;
+
+/// An error text shows at most this many bytes of a record.
+const MAX_ERROR_RECORD_BYTES: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,19 +99,20 @@ impl GitCli {
         commit: &str,
         dir: &RepoPath,
     ) -> Result<TreeListing, GitError> {
-        self.tree_list_capped(repo, commit, dir, MAX_TREE_ENTRIES)
+        self.tree_list_capped(repo, commit, dir, MAX_TREE_ENTRIES, MAX_TREE_RECORD_BYTES)
             .await
     }
 
-    /// [`tree_list`](Self::tree_list) with a different limit, for tests.
+    /// [`tree_list`](Self::tree_list) with different limits, for tests.
     async fn tree_list_capped(
         &self,
         repo: &Path,
         commit: &str,
         dir: &RepoPath,
         max_entries: usize,
+        max_record: usize,
     ) -> Result<TreeListing, GitError> {
-        validate_full_object_id(commit)?;
+        self.validate_object_id(repo, commit).await?;
         let mut args: Vec<OsString> = ["ls-tree", "-z", "--long", "--full-tree", commit, "--"]
             .into_iter()
             .map(OsString::from)
@@ -123,8 +131,15 @@ impl GitCli {
         let mut buf = Vec::new();
         loop {
             buf.clear();
-            if process.read_until(0, &mut buf).await? == 0 {
+            if process.read_until_limit(0, &mut buf, max_record).await? == 0 {
                 break;
+            }
+            if buf.last() != Some(&0) && buf.len() >= max_record {
+                // Dropping the process stops Git.
+                return Err(GitError::UnexpectedOutput(format!(
+                    "an ls-tree entry is longer than {max_record} bytes: {}",
+                    excerpt(&buf)
+                )));
             }
             let record = buf.strip_suffix(&[0]).unwrap_or(&buf);
             if record.is_empty() {
@@ -160,7 +175,7 @@ impl GitCli {
         // A full hash is never read as a ref name. It has no colon, so Git
         // splits `<commit>:<path>` at the first colon, and the argument
         // cannot start with `-`.
-        validate_full_object_id(commit)?;
+        self.validate_object_id(repo, commit).await?;
         let mut spec = OsString::from(commit);
         spec.push(":");
         spec.push(path.to_os()?);
@@ -222,15 +237,27 @@ fn trim_slashes(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
+/// The start of `record` for an error text: at most
+/// [`MAX_ERROR_RECORD_BYTES`] bytes, cut on a UTF-8 boundary and marked with
+/// `…` when it is cut. A record can be long and comes from an untrusted
+/// repository.
+fn excerpt(record: &[u8]) -> String {
+    let text = String::from_utf8_lossy(&record[..record.len().min(MAX_ERROR_RECORD_BYTES + 4)]);
+    if record.len() <= MAX_ERROR_RECORD_BYTES {
+        return text.into_owned();
+    }
+    let mut end = MAX_ERROR_RECORD_BYTES;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &text[..end])
+}
+
 /// Parses one record of `git ls-tree -z --long`:
 /// `<mode> SP <type> SP <object> SP+ <size> TAB <path>`.
 fn parse_entry(record: &[u8]) -> Result<TreeEntry, GitError> {
-    let malformed = || {
-        GitError::UnexpectedOutput(format!(
-            "unexpected ls-tree entry: {}",
-            String::from_utf8_lossy(record)
-        ))
-    };
+    let malformed =
+        || GitError::UnexpectedOutput(format!("unexpected ls-tree entry: {}", excerpt(record)));
     let tab = record
         .iter()
         .position(|&b| b == b'\t')
@@ -287,19 +314,28 @@ mod tests {
 
     /// Adds index entries without files in the working tree, so names that
     /// Windows does not allow also work. Each entry is `(mode, object, path)`.
+    /// The entries go to Git's stdin, so a very long path is not limited by
+    /// the length of a command line.
     async fn add_entries(f: &Fixture, entries: &[(&str, &str, &str)]) {
+        let mut input = Vec::new();
         for (mode, object, path) in entries {
-            let info = format!("{mode},{object},{path}");
-            f.git(&[
-                "-c",
-                "core.protectNTFS=false",
-                "update-index",
-                "--add",
-                "--cacheinfo",
-                &info,
-            ])
-            .await;
+            input.extend_from_slice(format!("{mode} {object}\t{path}\0").as_bytes());
         }
+        f.cli()
+            .run_with_input(
+                Some(&f.repo),
+                [
+                    "-c",
+                    "core.protectNTFS=false",
+                    "update-index",
+                    "--add",
+                    "-z",
+                    "--index-info",
+                ],
+                input,
+            )
+            .await
+            .unwrap();
     }
 
     /// Writes `content` as a blob into the object database.
@@ -570,8 +606,12 @@ mod tests {
         let commit = f
             .commit(&[("src/a.txt", "a\n"), ("big.txt", &over)], "Files")
             .await;
+        // The first check of a repository reads its hash algorithm. Do that
+        // before the log starts, so it holds only the reads under test.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
-        let cli = f.cli().with_observer(collect.clone());
+        let cli = cli.with_observer(collect.clone());
 
         cli.tree_list(&f.repo, &commit, &RepoPath::new("src"))
             .await
@@ -749,6 +789,8 @@ mod tests {
             ),
         );
         let cli = GitCli::new(&fake).without_env("GIT_NO_LAZY_FETCH");
+        // The fake Git cannot print the hash algorithm.
+        cli.set_object_format(&f.repo, crate::git::ObjectFormat::Sha1);
         let commit = "0".repeat(40);
 
         let listed = cli
@@ -858,18 +900,22 @@ mod tests {
             .collect();
         let commit = f.commit(&refs, "Five files").await;
         let dir = RepoPath::new("dir");
+        // The first check of a repository reads its hash algorithm. Do that
+        // before the log starts, so it holds only the reads under test.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
-        let cli = f.cli().with_observer(collect.clone());
+        let cli = cli.with_observer(collect.clone());
 
         let cut = cli
-            .tree_list_capped(&f.repo, &commit, &dir, 3)
+            .tree_list_capped(&f.repo, &commit, &dir, 3, MAX_TREE_RECORD_BYTES)
             .await
             .unwrap();
         assert_eq!(names(&cut.entries), ["f0.txt", "f1.txt", "f2.txt"]);
         assert!(cut.truncated);
         // A folder with exactly the limit is complete.
         let exact = cli
-            .tree_list_capped(&f.repo, &commit, &dir, 5)
+            .tree_list_capped(&f.repo, &commit, &dir, 5, MAX_TREE_RECORD_BYTES)
             .await
             .unwrap();
         assert_eq!(exact.entries.len(), 5);
@@ -884,6 +930,108 @@ mod tests {
         assert_eq!(records[0].outcome, Outcome::Stopped);
         assert_eq!(records[1].outcome, Outcome::Ok);
         assert_eq!(records[2].outcome, Outcome::Ok);
+    }
+
+    #[tokio::test]
+    async fn a_record_over_the_limit_is_an_error_and_stops_git() {
+        use crate::git::Outcome;
+
+        let f = Fixture::with_commit().await;
+        let id = blob(&f, "x\n").await;
+        let long = format!("{}.txt", "n".repeat(70_000));
+        add_entries(
+            &f,
+            &[
+                ("100644", &id, "a.txt"),
+                ("100644", &id, &long),
+                ("100644", &id, "z.txt"),
+            ],
+        )
+        .await;
+        let commit = commit_index(&f, "Long name").await;
+        // Read the object format first, so the command log only has `ls-tree`.
+        let cli = f.cli();
+        cli.object_format(&f.repo).await.unwrap();
+        let collect = std::sync::Arc::new(Collect::default());
+        let cli = cli.with_observer(collect.clone());
+
+        // The limit of the product is 64 KiB.
+        let err = cli.tree_list(&f.repo, &commit, &root()).await.unwrap_err();
+        let GitError::UnexpectedOutput(text) = &err else {
+            panic!("wrong error: {err:?}");
+        };
+        assert!(text.contains(&MAX_TREE_RECORD_BYTES.to_string()), "{text}");
+        assert!(text.ends_with('…'), "{text}");
+        assert!(text.len() < 400, "the error text has {} bytes", text.len());
+
+        // A small limit gives the same error.
+        let err = cli
+            .tree_list_capped(&f.repo, &commit, &root(), MAX_TREE_ENTRIES, 1000)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GitError::UnexpectedOutput(_)), "{err:?}");
+
+        let records = collect.0.lock().unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].outcome, Outcome::Stopped);
+        assert_eq!(records[1].outcome, Outcome::Stopped);
+    }
+
+    #[tokio::test]
+    async fn a_record_at_the_limit_is_read() {
+        let f = Fixture::with_commit().await;
+        let id = blob(&f, "x\n").await;
+        let name = "n".repeat(100);
+        add_entries(&f, &[("100644", &id, &name)]).await;
+        let commit = commit_index(&f, "Name").await;
+        // `100644 blob <40 hex>` + 7 spaces + size + TAB + name + NUL.
+        let record = "100644 blob ".len() + 40 + "       2\t".len() + name.len() + 1;
+        let cli = f.cli();
+        let at_limit = cli
+            .tree_list_capped(&f.repo, &commit, &root(), MAX_TREE_ENTRIES, record)
+            .await
+            .unwrap();
+        assert!(at_limit.entries.iter().any(|e| e.name == name));
+        let below = cli
+            .tree_list_capped(&f.repo, &commit, &root(), MAX_TREE_ENTRIES, record - 1)
+            .await;
+        assert!(matches!(below, Err(GitError::UnexpectedOutput(_))));
+    }
+
+    #[test]
+    fn an_error_text_shows_a_short_start_of_the_record() {
+        assert_eq!(excerpt(b"100644 blob abc"), "100644 blob abc");
+        let exact = vec![b'a'; MAX_ERROR_RECORD_BYTES];
+        assert_eq!(excerpt(&exact).len(), MAX_ERROR_RECORD_BYTES);
+
+        let long = vec![b'a'; 5_000_000];
+        assert_eq!(
+            excerpt(&long),
+            format!("{}…", "a".repeat(MAX_ERROR_RECORD_BYTES))
+        );
+
+        // The cut does not split a character: "é" has two bytes.
+        let mut accent = vec![b'a'; MAX_ERROR_RECORD_BYTES - 1];
+        accent.extend("éééé".as_bytes());
+        assert_eq!(
+            excerpt(&accent),
+            format!("{}…", "a".repeat(MAX_ERROR_RECORD_BYTES - 1))
+        );
+
+        // Bytes that are not UTF-8 are replaced, and the text stays short.
+        let text = excerpt(&vec![0xff; 5_000]);
+        assert!(text.len() <= MAX_ERROR_RECORD_BYTES + '…'.len_utf8());
+        assert!(text.ends_with('…'));
+    }
+
+    #[test]
+    fn a_malformed_entry_error_is_short() {
+        let record = format!("junk {}", "x".repeat(10_000));
+        let GitError::UnexpectedOutput(text) = parse_entry(record.as_bytes()).unwrap_err() else {
+            panic!("wrong error");
+        };
+        assert!(text.len() < 300, "{} bytes", text.len());
+        assert!(text.ends_with('…'));
     }
 
     #[test]
