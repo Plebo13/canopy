@@ -485,15 +485,28 @@ No test reaches the internet: LFS tests use a local remote.
       go back (CAN-82).
 - [ ] File Tree tab: Copy path gives no feedback to a screen reader. After a
       failed copy, the error icon stays when you select another file (CAN-82).
-- [ ] File tree at a commit: a short hash can resolve to a tag or a branch
-      with the same name, not to the commit. The UI sends full hashes today
-      (CAN-84).
-- [ ] File tree at a commit: a folder with a missing blob does not list. In a
+- [x] File tree at a commit: a short hash can resolve to a tag or a branch
+      with the same name, not to the commit. Fixed: `tree_list` and `file_at`
+      accept only full hashes (CAN-84).
+- [x] File tree at a commit: a folder with a missing blob does not list. In a
       partial clone, the list can fetch blobs from the remote only to get the
-      sizes (CAN-84).
-- [ ] Open in, macOS: when the repo folder has a program name (for example
+      sizes. Fixed: a missing blob has no size, and `ls-tree` does not fetch
+      (CAN-84).
+- [ ] File tree at a commit: one very long `ls-tree` record has no size
+      limit, and its error text is not cut (CAN-91).
+- [ ] File tree at a commit: a full hash is accepted when its length is not
+      the hash length of the repository (CAN-92).
+- [x] Open in, macOS: when the repo folder has a program name (for example
       `Tool.app`), "File manager" starts that folder as a program. It must
-      show the folder. The fix is in CAN-80, but it is not in `main` yet.
+      show the folder. Fixed in CAN-80. `main` had this bug from 2026-12-03
+      20:12 to 2026-12-04 06:21 UTC. No release was made in that time.
+- [ ] Open in: "Open with default app" on a symlink to a folder in the repo
+      opens the folder. On macOS, a folder of a bundle type that Canopy does
+      not know can start as a program (CAN-97).
+- [ ] Open in: some errors contain the first word of the terminal or editor
+      command, and these errors go to the log (CAN-97).
+- [ ] Open in: a file path that is not valid UTF-8 cannot be opened. This is
+      a known limit.
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
       The engineers had no GUI. Only automatic tests ran.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
