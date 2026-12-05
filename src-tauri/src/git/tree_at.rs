@@ -949,8 +949,7 @@ mod tests {
         )
         .await;
         let commit = commit_index(&f, "Long name").await;
-        // The first check of a repository reads its hash algorithm. Do that
-        // before the log starts, so it holds only the reads under test.
+        // Read the object format first, so the command log only has `ls-tree`.
         let cli = f.cli();
         cli.object_format(&f.repo).await.unwrap();
         let collect = std::sync::Arc::new(Collect::default());
