@@ -2,6 +2,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConflictFile, ConflictSides } from '../api/files'
+import { confirm } from '../stores/confirm.svelte'
 import { Resolution } from '../stores/resolution.svelte'
 import ConflictOverview from './ConflictOverview.svelte'
 
@@ -42,6 +43,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  confirm.answer(false)
   if (component) unmount(component)
   component = undefined
   target.remove()
@@ -100,5 +102,31 @@ describe('ConflictOverview', () => {
     })
     button('Open the Git setup')!.click()
     expect(onsetup).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a side card checked while the confirmation is open, and unchecks it after No', async () => {
+    const calls: string[] = []
+    mockIPC((cmd) => {
+      calls.push(cmd)
+      if (cmd === 'conflict_file') return file
+      if (cmd === 'conflict_sides') return sides
+      return null
+    })
+    await show()
+    const boxes = () => [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    boxes()[0].click()
+    flushSync()
+    await vi.waitFor(() => expect(confirm.pending).not.toBeNull())
+    // The confirmation is open: the card is checked, and both boxes are locked.
+    expect(boxes()[0].checked).toBe(true)
+    expect(boxes().every((box) => box.disabled)).toBe(true)
+
+    confirm.answer(false)
+    await vi.waitFor(() => {
+      flushSync()
+      expect(boxes()[0].checked).toBe(false)
+    })
+    expect(boxes().every((box) => !box.disabled)).toBe(true)
+    expect(calls).not.toContain('resolve_side')
   })
 })
