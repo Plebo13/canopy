@@ -47,7 +47,7 @@ Linux support. Fork does not have these.
 | Commit search                                    | Missing                                   | Phase 7    |
 | Recent commit messages                           | Missing                                   | Phase 7    |
 | Diff: ignore whitespace                          | Missing                                   | Phase 7    |
-| Branch graph lanes, all branches in history      | Missing                                   | Phase 6b   |
+| Branch graph lanes, all branches in history      | Done                                      | Phase 6b   |
 | Simple rebase onto another branch                | Missing                                   | Phase 7    |
 | Interactive rebase                               | Missing                                   | Phase 8    |
 | Submodules                                       | Missing                                   | Phase 8    |
@@ -55,7 +55,7 @@ Linux support. Fork does not have these.
 | Git-flow                                         | Missing                                   | Phase 8    |
 | Image diffs                                      | Missing                                   | Phase 8    |
 | Stashes in the commit list                       | Missing                                   | Later      |
-| Browse the file tree at a commit                 | Missing                                   | Phase 6b   |
+| Browse the file tree at a commit                 | Done                                      | Phase 6b   |
 | Restore lost commits (reflog)                    | Missing                                   | Later      |
 | Diff: highlight changed words                    | Missing                                   | Later      |
 | GitHub notifications                             | Refused (decision 7)                      | Never      |
@@ -214,7 +214,6 @@ Limits (later work):
 - Tags can be checked out, but not created or deleted. Remotes can be
   listed, but not added, edited or removed.
 - Ahead/behind counts are as new as the last fetch.
-- The sidebar has a fixed width.
 - Ref names that are not valid UTF-8 show replacement characters. Canopy
   cannot act on them.
 
@@ -531,6 +530,8 @@ No test reaches the internet: LFS tests use a local remote.
       (CAN-105, CAN-107).
 - [ ] Open in: a file path that is not valid UTF-8 cannot be opened. This is
       a known limit.
+- [ ] Commit details: "Open in" stays on for a file that a later commit
+      deleted or renamed. A click shows "does not exist" (CAN-103).
 - [ ] Commit list: lanes after the twelfth are cut off at the edge of the
       graph column (CAN-102).
 - [ ] Commit list: the column headers are not grid column headers, so a
@@ -538,7 +539,8 @@ No test reaches the internet: LFS tests use a local remote.
 - [ ] Commit list: "All branches / Current branch" is one setting for all
       repositories, not one per repository (CAN-102).
 - [ ] Check the 6b UI by hand in light and dark, with the keyboard only.
-      The engineers had no GUI. Only automatic tests ran.
+      The engineers had no GUI. Only automatic tests ran. Use the fixture
+      script and the checklist in CAN-106.
 - [ ] Check the app on Windows and Linux by hand. Only automatic tests and
       builds ran on these OSes.
 
