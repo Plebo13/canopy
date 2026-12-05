@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import type { FileBlob, TreeEntry } from '../api/history'
   import { highlightLines } from '../highlight'
   import { visibleRange } from '../history'
@@ -40,7 +41,9 @@
   let viewport: HTMLDivElement | undefined = $state()
   let scrollTop = $state(0)
   let height = $state(0)
-  let copyFailed = $state(false)
+  /** The result of the last "Copy path". A screen reader hears it from the live region. */
+  let copyResult = $state<'copied' | 'failed' | null>(null)
+  const copyFailed = $derived(copyResult === 'failed')
 
   const lines = $derived(blob?.text != null ? contentLines(blob.text) : [])
   const fileLanguage = new FileLanguage()
@@ -65,15 +68,26 @@
     scrollTop = 0
   })
 
+  // Another file: the result of the last copy is not true for it.
+  $effect(() => {
+    void path
+    copyResult = null
+  })
+
   async function copyPath() {
     if (!path) return
-    copyFailed = false
+    const copying = path
+    // Empty the live region first, so the same text is read again on a second click.
+    copyResult = null
+    await tick()
+    let result: 'copied' | 'failed' = 'copied'
     try {
-      await navigator.clipboard.writeText(path)
+      await navigator.clipboard.writeText(copying)
     } catch {
       // The clipboard can be unavailable. The path stays visible and can be selected.
-      copyFailed = true
+      result = 'failed'
     }
+    if (copying === path) copyResult = result
   }
 
   const sizeText = $derived(
@@ -94,6 +108,13 @@
     <header>
       <span class="path selectable" title={path}>{path}</span>
       {#if sizeText}<span class="size muted">{sizeText}</span>{/if}
+      <span class="visually-hidden" role="status">
+        {copyResult === 'copied'
+          ? 'The path was copied.'
+          : copyResult === 'failed'
+            ? 'The path was not copied. The clipboard is not available.'
+            : ''}
+      </span>
       <button
         type="button"
         class="icon-button"
@@ -177,6 +198,15 @@
 </section>
 
 <style>
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .blob {
     height: 100%;
     min-width: 0;
