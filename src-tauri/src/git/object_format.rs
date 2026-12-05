@@ -285,4 +285,221 @@ mod tests {
         );
         assert!(invalid(git.validate_object_id(&fx.repo, &old).await));
     }
+
+    /// Collects the command log.
+    #[derive(Debug, Default)]
+    struct Collect(Mutex<Vec<crate::git::CommandRecord>>);
+
+    impl crate::git::CommandObserver for Collect {
+        fn record(&self, record: crate::git::CommandRecord) {
+            self.0.lock().unwrap().push(record);
+        }
+    }
+
+    impl Collect {
+        fn format_reads(&self) -> usize {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.args == ["rev-parse", "--show-object-format"])
+                .count()
+        }
+    }
+
+    #[test]
+    fn parse_accepts_only_the_two_known_names() {
+        assert_eq!(ObjectFormat::parse("sha1\n").unwrap(), ObjectFormat::Sha1);
+        assert_eq!(
+            ObjectFormat::parse("sha256\r\n").unwrap(),
+            ObjectFormat::Sha256
+        );
+        // An old Git prints an unknown rev-parse option back as it is.
+        for bad in [
+            "",
+            "\n",
+            "--show-object-format\n",
+            "SHA1",
+            "sha512",
+            "sha1 sha256",
+        ] {
+            assert!(
+                matches!(ObjectFormat::parse(bad), Err(GitError::UnexpectedOutput(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_format_read_is_in_the_command_log() {
+        let fx = Fixture::with_commit().await;
+        let head = fx.head().await;
+        let collect = std::sync::Arc::new(Collect::default());
+        let git = fx.cli().with_observer(collect.clone());
+
+        git.validate_object_id(&fx.repo, &head).await.unwrap();
+        {
+            let log = collect.0.lock().unwrap();
+            assert_eq!(log.len(), 1);
+            assert_eq!(log[0].args, ["rev-parse", "--show-object-format"]);
+            assert!(!log[0].mutation);
+            assert_eq!(log[0].cwd.as_deref(), fx.repo.to_str());
+        }
+
+        // Cached: no further Git process.
+        git.validate_object_id(&fx.repo, &head).await.unwrap();
+        assert_eq!(collect.0.lock().unwrap().len(), 1);
+
+        // A 64-digit value in a SHA-1 repository makes one read per call,
+        // and is still refused.
+        let other = sha256();
+        assert!(invalid(git.validate_object_id(&fx.repo, &other).await));
+        assert!(invalid(git.validate_object_id(&fx.repo, &other).await));
+        assert_eq!(collect.format_reads(), 3);
+        // A syntax error starts no Git process.
+        assert!(invalid(git.validate_object_id(&fx.repo, "-h").await));
+        assert_eq!(collect.0.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_first_use_agrees_on_the_format() {
+        let fx = Fixture::with_commit().await;
+        let head = fx.head().await;
+        let tag = sha256();
+        fx.git(&["tag", &tag, &head]).await;
+        let collect = std::sync::Arc::new(Collect::default());
+        let git = fx.cli().with_observer(collect.clone());
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for i in 0..16 {
+            let (git, repo) = (git.clone(), fx.repo.clone());
+            let id = if i % 2 == 0 {
+                head.clone()
+            } else {
+                tag.clone()
+            };
+            tasks.spawn(async move { (i, git.validate_object_id(&repo, &id).await) });
+        }
+        while let Some(joined) = tasks.join_next().await {
+            let (i, result) = joined.unwrap();
+            if i % 2 == 0 {
+                result.unwrap();
+            } else {
+                assert!(invalid(result), "the 64-digit tag was accepted");
+            }
+        }
+        assert_eq!(
+            git.object_format(&fx.repo).await.unwrap(),
+            ObjectFormat::Sha1
+        );
+
+        // The race can read the format more than once, but after it no
+        // valid check starts Git.
+        let reads = collect.format_reads();
+        assert!(reads >= 1);
+        git.validate_object_id(&fx.repo, &head).await.unwrap();
+        assert_eq!(collect.format_reads(), reads);
+    }
+
+    #[tokio::test]
+    async fn other_path_forms_of_the_repository_work() {
+        let fx = Fixture::with_commit().await;
+        let git = fx.cli();
+        let head = fx.head().await;
+        let tag = sha256();
+        fx.git(&["tag", &tag, &head]).await;
+        fx.write("sub dir/ü#-x/a.txt", "a\n");
+
+        let mut forms = vec![
+            fx.repo.clone(),
+            PathBuf::from(format!("{}/", fx.repo.display())),
+            fx.repo.join("sub dir"),
+            fx.repo.join("sub dir/ü#-x"),
+        ];
+        #[cfg(unix)]
+        {
+            let link = fx.home.join("link to repo");
+            std::os::unix::fs::symlink(&fx.repo, &link).unwrap();
+            forms.push(link);
+        }
+        // A linked worktree of the same repository.
+        let worktree = fx.home.join("wt ü");
+        fx.git(&[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            worktree.to_str().unwrap(),
+            &head,
+        ])
+        .await;
+        forms.push(worktree);
+
+        for repo in &forms {
+            git.validate_object_id(repo, &head)
+                .await
+                .unwrap_or_else(|e| panic!("{repo:?}: {e}"));
+            assert!(
+                invalid(git.validate_object_id(repo, &tag).await),
+                "{repo:?}"
+            );
+            git.commit_details(repo, &head)
+                .await
+                .unwrap_or_else(|e| panic!("{repo:?}: {e}"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn folder_names_with_a_dash_and_a_newline_work() {
+        let fx = Fixture::new().await;
+        let git = fx.cli();
+        let dir = fx.home.join("-repo\nwith newline");
+        std::fs::create_dir_all(&dir).unwrap();
+        git.run(Some(&dir), ["init", "--quiet"]).await.unwrap();
+        git.run(
+            Some(&dir),
+            ["commit", "--quiet", "--allow-empty", "-m", "x"],
+        )
+        .await
+        .unwrap();
+        let head = git
+            .run(Some(&dir), ["rev-parse", "HEAD"])
+            .await
+            .unwrap()
+            .stdout_string()
+            .unwrap()
+            .trim()
+            .to_owned();
+        git.validate_object_id(&dir, &head).await.unwrap();
+        assert!(invalid(git.validate_object_id(&dir, &sha256()).await));
+    }
+
+    #[tokio::test]
+    async fn empty_repository_and_detached_head() {
+        let fx = Fixture::new().await;
+        let git = fx.cli();
+        // No commit yet: the format is known anyway.
+        assert_eq!(
+            git.object_format(&fx.repo).await.unwrap(),
+            ObjectFormat::Sha1
+        );
+        let first = fx.commit(&[("a.txt", "a\n")], "first").await;
+        fx.commit(&[("a.txt", "b\n")], "second").await;
+        fx.git(&["checkout", "--quiet", "--detach", &first]).await;
+        git.validate_object_id(&fx.repo, &first).await.unwrap();
+        git.commit_details(&fx.repo, &first).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn not_a_repository_is_an_error_and_is_not_cached() {
+        let fx = Fixture::with_commit().await;
+        let git = fx.cli();
+        let head = fx.head().await;
+        let plain = fx.home.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        let err = git.validate_object_id(&plain, &head).await.unwrap_err();
+        assert!(!matches!(err, GitError::InvalidArgument(_)), "{err:?}");
+        assert!(git.object_formats.get(&plain).is_none());
+    }
 }
