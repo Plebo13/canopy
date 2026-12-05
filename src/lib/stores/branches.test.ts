@@ -1,6 +1,7 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { LocalBranch, Refs } from '../api/branches'
+import type { ParentRow } from '../branches'
 import { Branches } from './branches.svelte'
 import { confirm } from './confirm.svelte'
 
@@ -142,5 +143,52 @@ describe('Branches.toggle', () => {
     expect(second.rows.some((r) => r.key === 'branch:refs/heads/feature/ü')).toBe(false)
     // Another repository is not affected.
     expect(new Branches('/other').collapsed.has('folder:branches:feature')).toBe(false)
+  })
+})
+
+describe('saved folder state', () => {
+  afterEach(() => localStorage.clear())
+
+  it('remembers a new folder after 1000 keys of folders that are gone', () => {
+    const stale = Array.from({ length: 1000 }, (_, i) => `folder:branches:gone${i}`)
+    localStorage.setItem('canopy.sidebar.collapsed./repo', JSON.stringify(stale))
+    const branches = new Branches('/repo')
+    branches.refs = refs
+    const folder = branches.rows.find((r) => r.kind === 'folder' && r.path === 'feature')!
+    branches.toggle(folder as ParentRow)
+
+    // The keys of folders that no longer exist are gone, and the new key is saved.
+    const saved = [...new Branches('/repo').collapsed]
+    expect(saved).toEqual(['folder:branches:feature'])
+  })
+
+  it('keeps the newest keys when the limit is reached', () => {
+    const keys = Array.from({ length: 1000 }, (_, i) => `section:old${i}`)
+    localStorage.setItem('canopy.sidebar.collapsed./repo', JSON.stringify(keys))
+    const branches = new Branches('/repo')
+    branches.refs = refs
+    const folder = branches.rows.find((r) => r.kind === 'folder' && r.path === 'feature')!
+    branches.toggle(folder as ParentRow)
+    const saved = [...new Branches('/repo').collapsed]
+    expect(saved).toHaveLength(1000)
+    expect(saved.at(-1)).toBe('folder:branches:feature')
+    expect(saved).not.toContain('section:old0')
+  })
+
+  it('keeps the state of a folder inside a closed folder', () => {
+    const nested: Refs = {
+      ...refs,
+      branches: [{ ...feature, name: 'a/b/c', refname: 'refs/heads/a/b/c' }, ...refs.branches],
+    }
+    localStorage.setItem('canopy.sidebar.collapsed./repo', JSON.stringify(['folder:branches:a/b']))
+    const branches = new Branches('/repo')
+    branches.refs = nested
+    // `a` is open, `a/b` is closed. Closing `a` hides `a/b`, but it must stay saved.
+    const a = branches.rows.find((r) => r.kind === 'folder' && r.path === 'a')!
+    branches.toggle(a as ParentRow)
+    expect([...new Branches('/repo').collapsed].sort()).toEqual([
+      'folder:branches:a',
+      'folder:branches:a/b',
+    ])
   })
 })

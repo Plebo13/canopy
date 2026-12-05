@@ -64,14 +64,14 @@ export class History {
   diff = $state.raw<FileDiff | null>(null)
   diffError = $state<string | null>(null)
 
+  /** The selected commit while the history reloads. `null` at all other times. */
+  private kept = $state.raw<Commit | null>(null)
   /**
    * The commit that the details show. While `reload` runs, the list is empty, and this stays
    * the commit that was selected before. So the details pane stays in the page, and a focused
    * tab or row in it keeps the focus.
    */
   selectedCommit = $derived(this.commits[this.selected] ?? this.kept)
-  /** The selected commit while the history reloads. `null` at all other times. */
-  private kept = $state.raw<Commit | null>(null)
   /** The selected file, if the selected commit changes it. */
   selectedFile = $derived(this.details?.files.find((f) => f.path === this.selectedPath) ?? null)
 

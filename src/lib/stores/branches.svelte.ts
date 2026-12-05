@@ -6,6 +6,7 @@ import {
   buildRows,
   type Extras,
   isParent,
+  folderKeys,
   loadCollapsed,
   remoteCheckout,
   type ParentRow,
@@ -75,7 +76,7 @@ export class Branches {
 
   toggle(row: ParentRow): void {
     this.collapsed = toggleKey(this.collapsed, row.key)
-    saveCollapsed(this.repo, this.collapsed)
+    saveCollapsed(this.repo, this.collapsed, this.refs ? folderKeys(this.refs) : undefined)
   }
 
   isOpen(row: ParentRow): boolean {

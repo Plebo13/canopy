@@ -42,7 +42,8 @@ export function loadCollapsed(repo: string): ReadonlySet<string> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_PREFIX + repo) ?? 'null')
     if (Array.isArray(saved) && saved.every((key) => typeof key === 'string')) {
-      return new Set(saved.slice(0, MAX_SAVED_KEYS))
+      // The newest keys are last. When there are too many, the oldest go.
+      return new Set(saved.slice(-MAX_SAVED_KEYS))
     }
   } catch {
     // Not saved, not valid JSON or storage is blocked.
@@ -50,13 +51,32 @@ export function loadCollapsed(repo: string): ReadonlySet<string> {
   return new Set(DEFAULT_COLLAPSED)
 }
 
-/** Saves the collapsed lists and folders. Storage errors are ignored: the state just does not persist. */
-export function saveCollapsed(repo: string, collapsed: ReadonlySet<string>): void {
+/**
+ * Saves the collapsed lists and folders. Storage errors are ignored: the state just does not persist.
+ *
+ * `folders` are the keys of the folders that exist now (see `folderKeys`). A saved folder key that
+ * is not in it belongs to a folder that is gone, and is dropped. If more than the limit are left,
+ * the newest are kept.
+ */
+export function saveCollapsed(
+  repo: string,
+  collapsed: ReadonlySet<string>,
+  folders?: ReadonlySet<string>,
+): void {
+  const keys = [...collapsed]
+    .filter((key) => !folders || !key.startsWith('folder:') || folders.has(key))
+    .slice(-MAX_SAVED_KEYS)
   try {
-    localStorage.setItem(COLLAPSED_PREFIX + repo, JSON.stringify([...collapsed]))
+    localStorage.setItem(COLLAPSED_PREFIX + repo, JSON.stringify(keys))
   } catch {
     // Storage is full or blocked.
   }
+}
+
+/** The keys of all folders of the sidebar, also of the folders inside a closed folder. */
+export function folderKeys(refs: Refs): Set<string> {
+  const rows = buildRows(refs, '', new Set(), NO_EXTRAS, Infinity)
+  return new Set(rows.flatMap((row) => (row.kind === 'folder' ? [row.key] : [])))
 }
 
 /** Stash entries and worktrees, read next to the refs. */
