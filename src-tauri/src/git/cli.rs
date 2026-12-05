@@ -872,6 +872,34 @@ mod observer_tests {
     }
 
     #[tokio::test]
+    async fn read_until_limit_reads_at_most_the_limit() {
+        // `git --version` writes one line: "git version X.Y.Z\n".
+        let git = GitCli::default();
+        let mut process = git.spawn(None, ["--version"]).unwrap();
+        let mut buf = Vec::new();
+        let read = process.read_until_limit(b'\n', &mut buf, 5).await.unwrap();
+        assert_eq!(read, 5);
+        assert_eq!(buf, b"git v");
+        // The next call continues after the cut and finds the delimiter.
+        buf.clear();
+        let read = process
+            .read_until_limit(b'\n', &mut buf, 1024)
+            .await
+            .unwrap();
+        assert_eq!(read, buf.len());
+        assert!(buf.starts_with(b"ersion "), "{buf:?}");
+        assert_eq!(buf.last(), Some(&b'\n'));
+        // At the end of the output it reads nothing.
+        buf.clear();
+        let read = process
+            .read_until_limit(b'\n', &mut buf, 1024)
+            .await
+            .unwrap();
+        assert_eq!(read, 0);
+        assert!(buf.is_empty());
+    }
+
+    #[tokio::test]
     async fn records_a_missing_executable() {
         let collect = Arc::new(Collect::default());
         let git = GitCli::new("canopy-no-such-git-binary").with_observer(collect.clone());
