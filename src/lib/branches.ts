@@ -87,6 +87,23 @@ export interface Extras {
 
 const NO_EXTRAS: Extras = { stashes: [], worktrees: [] }
 
+const COUNT_UNITS: Record<SectionId, [string, string]> = {
+  branches: ['branch', 'branches'],
+  remotes: ['remote', 'remotes'],
+  tags: ['tag', 'tags'],
+  stashes: ['stash', 'stashes'],
+  worktrees: ['worktree', 'worktrees'],
+}
+
+/**
+ * The count of a section or folder row as words, for a screen reader: `3 branches`. The number
+ * alone would be read after the name, as in "renovate 3". A folder holds branches.
+ */
+export function countLabel(row: Extract<Row, { kind: 'section' | 'folder' }>): string {
+  const [one, many] = COUNT_UNITS[row.kind === 'section' ? row.id : 'branches']
+  return `${row.count} ${row.count === 1 ? one : many}`
+}
+
 export const isParent = (row: Row): row is ParentRow =>
   row.kind === 'section' || row.kind === 'remote' || row.kind === 'folder'
 

@@ -279,4 +279,12 @@ describe('Sidebar folders: QA edge cases', () => {
       expect(branches.collapsed.has(key)).toBe(false)
     }
   })
+
+  it('says the count of a folder and of a section in words', () => {
+    const { item } = setup()
+    expect(item('renovate')!.querySelector('.sr-only')!.textContent).toBe('2 branches')
+    expect(item('renovate')!.querySelector('.count')!.getAttribute('aria-hidden')).toBe('true')
+    expect(item('Tags')!.querySelector('.sr-only')!.textContent).toBe('1 tag')
+    expect(item('Branches')!.querySelector('.sr-only')!.textContent).toBe('3 branches')
+  })
 })
