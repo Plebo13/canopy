@@ -138,10 +138,13 @@ describe('conflict overview state', () => {
 
 describe('resolve a side, refresh, continue', () => {
   it('runs in this order', async () => {
-    const calls = backend({ continue_sequence: () => null })
+    const order: string[] = []
+    const calls = backend({
+      resolve_side: () => void order.push('resolve_side'),
+      continue_sequence: () => void order.push('continue_sequence'),
+    })
     const r = new Resolution('/repo', path)
     const actions = new RepoActions('/repo')
-    const order: string[] = []
     r.onChanged = () => order.push('refresh')
     await r.load()
 
@@ -151,15 +154,10 @@ describe('resolve a side, refresh, continue', () => {
     await take
     await actions.continueSequence('merge')
 
-    const relevant = calls
-      .map((c) => c.cmd)
-      .filter((c) => c === 'resolve_side' || c === 'continue_sequence')
-    expect(relevant).toEqual(['resolve_side', 'continue_sequence'])
-    expect(order).toEqual(['refresh'])
-    const resolveAt = calls.findIndex((c) => c.cmd === 'resolve_side')
-    const continueAt = calls.findIndex((c) => c.cmd === 'continue_sequence')
-    expect(resolveAt).toBeLessThan(continueAt)
-    expect(calls[continueAt].args.sequence).toBe('merge')
+    // The status refresh comes before Continue, and Continue comes last.
+    expect(order).toEqual(['resolve_side', 'refresh', 'continue_sequence'])
+    const continued = calls.find((c) => c.cmd === 'continue_sequence')
+    expect(continued?.args.sequence).toBe('merge')
   })
 })
 
@@ -199,5 +197,49 @@ describe('banner sides in the Changes store', () => {
     entries = []
     await changes.refresh()
     expect(changes.sequenceSides).toBeNull()
+  })
+
+  it('reads the sides again when the next commit of a cherry-pick starts', async () => {
+    // `git cherry-pick A B` in a terminal: the commit of A is made, then B stops.
+    let current: HeadInfo = { ...head, sequence: 'cherryPick', sequenceMessage: 'Pick A' }
+    let oid = 'a'.repeat(40)
+    let label = 'aaaaaaa'
+    const calls = backend({
+      status: () => ({ branch: { oid }, entries: [entry], truncated: false }),
+      head_info: () => current,
+      conflict_sides: () => ({ ...sides, theirs: { ...sides.theirs, label: [label] } }),
+    })
+    const changes = new Changes('/repo')
+    await changes.refresh()
+    await new Promise((res) => setTimeout(res, 5))
+    expect(changes.sequenceSides?.theirs.label).toEqual(['aaaaaaa'])
+
+    oid = 'b'.repeat(40)
+    label = 'bbbbbbb'
+    current = { ...current, sequenceMessage: 'Pick B' }
+    await changes.refresh()
+    await new Promise((res) => setTimeout(res, 5))
+    expect(changes.sequenceSides?.theirs.label).toEqual(['bbbbbbb'])
+    expect(calls.filter((c) => c.cmd === 'conflict_sides')).toHaveLength(2)
+  })
+
+  it('reads the sides again when a pick is skipped and HEAD stays', async () => {
+    let current: HeadInfo = { ...head, sequence: 'revert', sequenceMessage: 'Revert A' }
+    let label = 'aaaaaaa'
+    backend({
+      status: () => ({ branch: { oid: 'c'.repeat(40) }, entries: [entry], truncated: false }),
+      head_info: () => current,
+      conflict_sides: () => ({ ...sides, theirs: { ...sides.theirs, label: [label] } }),
+    })
+    const changes = new Changes('/repo')
+    await changes.refresh()
+    await new Promise((res) => setTimeout(res, 5))
+    expect(changes.sequenceSides?.theirs.label).toEqual(['aaaaaaa'])
+
+    label = 'bbbbbbb'
+    current = { ...current, sequenceMessage: 'Revert B' }
+    await changes.refresh()
+    await new Promise((res) => setTimeout(res, 5))
+    expect(changes.sequenceSides?.theirs.label).toEqual(['bbbbbbb'])
   })
 })
