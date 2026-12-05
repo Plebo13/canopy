@@ -466,6 +466,20 @@ impl GitProcess {
         Ok(self.stdout.read_until(delimiter, buf).await?)
     }
 
+    /// Like [`read_until`](Self::read_until), but reads at most `limit` bytes
+    /// of this one record. If the record is longer, `buf` holds `limit` bytes
+    /// that do not end with `delimiter`; the caller must stop Git (drop the
+    /// process). Memory use is bounded by `limit`, not by Git's output.
+    pub async fn read_until_limit(
+        &mut self,
+        delimiter: u8,
+        buf: &mut Vec<u8>,
+        limit: usize,
+    ) -> Result<usize, GitError> {
+        let mut record = (&mut self.stdout).take(limit as u64);
+        Ok(record.read_until(delimiter, buf).await?)
+    }
+
     /// Reads stdout into `buf` until the output ends or `buf` holds `limit`
     /// bytes. Returns the number of bytes read. Git can have more output
     /// when `buf` is full; drop the process to stop it.
