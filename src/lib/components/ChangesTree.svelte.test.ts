@@ -2,6 +2,7 @@ import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EntryState, StatusEntry } from '../api/worktree'
 import { Changes } from '../stores/changes.svelte'
+import { confirm } from '../stores/confirm.svelte'
 import { settings } from '../stores/settings.svelte'
 import ChangesTree from './ChangesTree.svelte'
 
@@ -19,8 +20,10 @@ function entry(path: string, staged: EntryState, unstaged: EntryState): StatusEn
   } as StatusEntry
 }
 
+let changes: Changes
+
 function setup(entries: StatusEntry[], area: 'staged' | 'unstaged', onopenin?: () => void) {
-  const changes = new Changes('/repo')
+  changes = new Changes('/repo')
   changes.status = {
     branch: { oid: null, head: null, upstream: null, ahead: null, behind: null },
     entries,
@@ -62,6 +65,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  confirm.answer(false)
   if (component) unmount(component)
   component = undefined
   document.querySelectorAll('[role="menu"]').forEach((m) => m.remove())
@@ -109,5 +113,87 @@ describe('ChangesTree "Open in" menu', () => {
       .find((i) => i.textContent?.includes('default app'))!
       .click()
     expect(open).toHaveBeenCalledExactlyOnceWith('defaultApp', 'dir/a b.txt')
+  })
+})
+
+function tree() {
+  return target.querySelector<HTMLElement>('[role="tree"]')!
+}
+
+/** Sends a key to `el` and lets Svelte update. */
+function press(el: Element, key: string, init: KeyboardEventInit = {}) {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+  flushSync()
+}
+
+describe('ChangesTree Delete and Backspace', () => {
+  const files = [
+    entry('dir/a.txt', 'unmodified', 'modified'),
+    entry('dir/b.txt', 'unmodified', 'modified'),
+    entry('z.txt', 'unmodified', 'modified'),
+  ]
+
+  it('discards the row that the tree has focused, not the last file shown in the diff', () => {
+    setup(files, 'unstaged')
+    tree().focus()
+    flushSync()
+    // The focus goes to the folder `dir`, then to `dir/a.txt` (the diff shows it).
+    press(tree(), 'ArrowDown', { ctrlKey: true })
+    expect(changes.focused?.entry.path).toBe('dir/a.txt')
+    // Back to the folder. The platform key only moves; it keeps the selection empty.
+    press(tree(), 'ArrowUp', { ctrlKey: true })
+    expect(changes.selectedIn('unstaged')).toHaveLength(0)
+    press(tree(), 'Delete')
+    expect(confirm.pending?.items).toEqual(['dir/a.txt', 'dir/b.txt'])
+  })
+
+  it('does nothing when the tree has no focused row and nothing is selected', () => {
+    setup(files, 'unstaged')
+    press(tree(), 'Delete')
+    press(tree(), 'Backspace')
+    expect(confirm.pending).toBeNull()
+  })
+
+  it('ignores Backspace and Delete on the Tree and List buttons', () => {
+    setup(files, 'unstaged')
+    tree().focus()
+    press(tree(), 'ArrowDown')
+    expect(changes.selectedIn('unstaged')).toHaveLength(1)
+    const list = target.querySelector<HTMLButtonElement>('button[title="List"]')!
+    press(list, 'Backspace')
+    press(list, 'Delete')
+    expect(confirm.pending).toBeNull()
+  })
+
+  it('ignores Backspace on a row button', () => {
+    setup(files, 'unstaged')
+    tree().focus()
+    press(tree(), 'ArrowDown')
+    const button = target.querySelector<HTMLButtonElement>('button[aria-label^="Discard"]')!
+    press(button, 'Backspace')
+    expect(confirm.pending).toBeNull()
+  })
+
+  it('asks before it discards the selected files', () => {
+    setup(files, 'unstaged')
+    tree().focus()
+    press(tree(), 'End')
+    press(tree(), 'Backspace')
+    expect(confirm.pending?.items).toEqual(['z.txt'])
+  })
+
+  it('asks before a row button discards a folder, and names its files', () => {
+    setup(files, 'unstaged')
+    const button = target.querySelector<HTMLButtonElement>('button[aria-label^="Discard the files"]')!
+    button.click()
+    flushSync()
+    expect(confirm.pending?.items).toEqual(['dir/a.txt', 'dir/b.txt'])
+  })
+
+  it('does not discard staged files', () => {
+    setup([entry('a.txt', 'modified', 'unmodified')], 'staged')
+    tree().focus()
+    press(tree(), 'Delete')
+    expect(confirm.pending).toBeNull()
   })
 })
