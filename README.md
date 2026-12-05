@@ -24,9 +24,13 @@ Canopy can do these things now:
   between the changes and the history. Drag the borders of the sidebar, the
   commit list and the file tree of a commit to resize them. Canopy saves the
   sizes.
-- Show the commit history of the current branch, with branches and tags.
-- Show the author, the short hash, the date and the subject of a commit in
-  a header. Use the tab **Commit** to read the metadata, the parents and the
+- Show the commit history with branches and tags. A graph on the left of the
+  list draws one coloured lane for each line of descent, with merge and fork
+  lines. A merge commit has a ring, other commits have a dot. The buttons
+  **All branches** and **Current branch** above the list choose which
+  commits to show. Canopy remembers the choice.
+- Show the subject, the author, the short hash and the date of each commit in
+  columns with a header. Use the tab **Commit** to read the metadata, the parents and the
   full message. Use the tab **Changes** to see the changed files as a tree
   and the diff of the selected file. Use the tab **File Tree** to browse all
   files of the commit. Open a folder to load it. Select a file to read it

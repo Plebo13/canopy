@@ -342,7 +342,7 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       tab shows the folders of the commit, loaded one level at a time.
 - [x] Changes view: Unstaged and Staged as trees, the diff on the right, the
       commit box below the diff.
-- [ ] Branch graph lanes (moved from phase 7): one lane per line of descent,
+- [x] Branch graph lanes (moved from phase 7): one lane per line of descent,
       with merge and fork edges. An option shows all branches, not only
       `HEAD`. The graph is computed page by page; Canopy never loads the full
       history. The list gets the columns Subject, Author, Hash and Date.
