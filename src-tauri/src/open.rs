@@ -88,6 +88,10 @@ pub enum OpenError {
     /// `program` comes from [`program_label`].
     #[error("Could not start the program {program}: {message}")]
     Start { program: String, message: String },
+    /// An OS call (file manager, default program). No program is started, so
+    /// there is no program name to show.
+    #[error("The operating system could not {call}: {message}")]
+    System { call: &'static str, message: String },
 }
 
 /// The OS, for the defaults per OS. A parameter, so tests cover all three.
@@ -127,8 +131,13 @@ pub struct Launch {
 pub enum Action {
     /// Select the item in the file manager.
     Reveal(PathBuf),
-    /// Open the file or folder with the OS default program.
+    /// Open a regular file with the OS default program. The launcher checks
+    /// again, right before the open, that the item is a regular file without
+    /// an execute bit.
     OpenDefault(PathBuf),
+    /// Open the repository folder in the file manager (Windows and Linux).
+    /// The launcher checks that the item is a folder.
+    OpenFolder(PathBuf),
     /// Start a program.
     Spawn(Launch),
 }
@@ -140,7 +149,9 @@ impl Action {
     fn log_entry(&self) -> (OsString, Option<&Path>, Vec<OsString>) {
         match self {
             Self::Reveal(path) => ("reveal".into(), None, vec![path.into()]),
-            Self::OpenDefault(path) => ("open".into(), None, vec![path.into()]),
+            Self::OpenDefault(path) | Self::OpenFolder(path) => {
+                ("open".into(), None, vec![path.into()])
+            }
             Self::Spawn(launch) => (
                 launch.program.clone(),
                 Some(launch.cwd.as_path()),
@@ -165,7 +176,12 @@ pub trait Launcher {
     fn windows_folder(&self) -> Option<PathBuf>;
     fn spawn(&self, launch: &Launch) -> io::Result<()>;
     fn reveal(&self, path: &Path) -> io::Result<()>;
+    /// Opens a regular file with the OS default program. Refuses a folder, a
+    /// special file and a file with an execute bit.
     fn open_default(&self, path: &Path) -> io::Result<()>;
+    /// Opens a folder in the file manager. Refuses an item that is not a
+    /// folder.
+    fn open_folder(&self, path: &Path) -> io::Result<()>;
 }
 
 /// One request from the UI.
@@ -201,6 +217,7 @@ pub fn run(
     let result = match action {
         Action::Reveal(path) => launcher.reveal(path),
         Action::OpenDefault(path) => launcher.open_default(path),
+        Action::OpenFolder(path) => launcher.open_folder(path),
         Action::Spawn(launch) => launcher.spawn(launch),
     };
     match result {
@@ -215,9 +232,19 @@ pub fn run(
             if let Some(recorder) = recorder {
                 recorder.finish(Outcome::NotStarted, None, message.as_bytes());
             }
-            Err(OpenError::Start {
-                program: program_label(&program.to_string_lossy()),
-                message,
+            Err(match action {
+                Action::Spawn(_) => OpenError::Start {
+                    program: program_label(&program.to_string_lossy()),
+                    message,
+                },
+                Action::Reveal(_) => OpenError::System {
+                    call: "show the item in the file manager",
+                    message,
+                },
+                Action::OpenDefault(_) | Action::OpenFolder(_) => OpenError::System {
+                    call: "open the item",
+                    message,
+                },
             })
         }
     }
@@ -237,7 +264,7 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
             // systems a folder of a type that the OS could run is selected
             // too, as a second guard.
             _ if os == Os::MacOs || is_executable_type(&root) => Action::Reveal(root),
-            _ => Action::OpenDefault(root),
+            _ => Action::OpenFolder(root),
         }),
         Target::DefaultApp => {
             let item = item.unwrap_or_else(|| root.clone());
@@ -851,9 +878,20 @@ impl Launcher for SystemLauncher {
 
     fn open_default(&self, path: &Path) -> io::Result<()> {
         // Check again right before the open, so a change since `plan` does
-        // not open a folder or a special file. A small race remains.
-        if !std::fs::metadata(path)?.is_file() {
-            return Err(io::Error::other("The item is not a regular file"));
+        // not open a folder, a special file or a program. A small race
+        // remains.
+        let meta = std::fs::metadata(path)?;
+        if !meta.is_file() || has_execute_bit(&meta) {
+            return Err(io::Error::other(
+                "The item is not a regular file without an execute bit",
+            ));
+        }
+        tauri_plugin_opener::open_path(path, None::<&str>).map_err(io::Error::other)
+    }
+
+    fn open_folder(&self, path: &Path) -> io::Result<()> {
+        if !std::fs::metadata(path)?.is_dir() {
+            return Err(io::Error::other("The item is not a folder"));
         }
         tauri_plugin_opener::open_path(path, None::<&str>).map_err(io::Error::other)
     }
@@ -947,6 +985,9 @@ mod tests {
         }
         fn open_default(&self, path: &Path) -> io::Result<()> {
             self.result(Action::OpenDefault(path.to_owned()))
+        }
+        fn open_folder(&self, path: &Path) -> io::Result<()> {
+            self.result(Action::OpenFolder(path.to_owned()))
         }
     }
 
@@ -1533,8 +1574,8 @@ mod tests {
                 &request(&repo, Target::FileManager, path, Some("ignored")),
             )
         };
-        assert_eq!(plan_for(None), Ok(Action::OpenDefault(repo.clone())));
-        assert_eq!(plan_for(Some(".")), Ok(Action::OpenDefault(repo.clone())));
+        assert_eq!(plan_for(None), Ok(Action::OpenFolder(repo.clone())));
+        assert_eq!(plan_for(Some(".")), Ok(Action::OpenFolder(repo.clone())));
         assert_eq!(
             plan_for(Some("src/a b.txt")),
             Ok(Action::Reveal(repo.join("src").join("a b.txt")))
@@ -1552,6 +1593,52 @@ mod tests {
                 Ok(Action::Reveal(repo.clone())),
                 "{path:?}"
             );
+        }
+    }
+
+    /// Regression (CAN-108 B1): the repo folder is opened with its own
+    /// action, so the regular-file check of the default program does not
+    /// refuse it.
+    #[test]
+    fn the_file_manager_root_is_not_a_default_program_open() {
+        let (_dir, repo) = repo();
+        for os in [Os::Linux, Os::Windows] {
+            for path in [None, Some(".")] {
+                let launcher = FakeLauncher::default();
+                let action = plan(
+                    &launcher,
+                    os,
+                    &request(&repo, Target::FileManager, path, None),
+                )
+                .unwrap();
+                assert_eq!(action, Action::OpenFolder(repo.clone()), "{os:?} {path:?}");
+                run(&launcher, None, &action).unwrap();
+                assert_eq!(
+                    launcher.calls.lock().unwrap().as_slice(),
+                    [Action::OpenFolder(repo.clone())]
+                );
+            }
+        }
+    }
+
+    /// The real launcher refuses before any OS call, so this starts nothing.
+    #[test]
+    fn the_system_launcher_checks_the_kind_before_the_open() {
+        let (_dir, repo) = repo();
+        let launcher = SystemLauncher::new(false, None);
+        let file = repo.join("src").join("a b.txt");
+        let err = launcher.open_default(&repo).unwrap_err();
+        assert!(err.to_string().contains("regular file"), "{err}");
+        let err = launcher.open_folder(&file).unwrap_err();
+        assert!(err.to_string().contains("not a folder"), "{err}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let script = repo.join("run-me.txt");
+            std::fs::write(&script, "x").unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let err = launcher.open_default(&script).unwrap_err();
+            assert!(err.to_string().contains("execute bit"), "{err}");
         }
     }
 
@@ -1886,7 +1973,8 @@ mod tests {
         };
         let action = Action::Reveal(repo.clone());
         let err = run(&launcher, Some(&observer), &action).unwrap_err();
-        assert!(matches!(err, OpenError::Start { ref program, .. } if program == "reveal"));
+        assert!(matches!(err, OpenError::System { call, .. } if call.contains("file manager")));
+        assert!(!err.to_string().contains("program"), "{err}");
         let records = collect.0.lock().unwrap();
         assert_eq!(records[0].program.as_deref(), Some("reveal"));
         assert_eq!(records[0].outcome, Outcome::NotStarted);

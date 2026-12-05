@@ -822,7 +822,9 @@ submodule folder) is a folder here too. A folder of a type in
   - The plan reads the metadata of the item once. Only a regular file is
     opened. A folder or a special file is only selected in the file
     manager. If the metadata cannot be read, the result is an error, never
-    an open. The OS call checks the item again right before the open. A race
+    an open. The OS call checks the item again (regular file, no execute
+    bit) right before the open. The repository folder of "File manager" on
+    Windows and Linux has its own call, which checks for a folder. A race
     remains: a checkout can replace the file between the check and the open,
     because no OS API opens a path through a handle.
 - `command` is the user's setting from the frontend: the editor command
@@ -916,9 +918,9 @@ Command log:
   masking as Git records. `ok` means that the program started; Canopy does
   not wait for it to end. A program that cannot start is `notStarted`, with
   the reason in `stderr`.
-- The log shows the program and the arguments of the editor and terminal
-  commands as the user typed them, so a secret in a command shows there.
-  The log is in memory only.
+- The log shows the arguments of the editor and terminal commands as the
+  user typed them, and the program as typed or as found in `PATH`. A secret
+  in a command shows there. The log is in memory only.
 - File manager and default program are OS calls, not processes. The log
   shows them as `reveal <path>` and `open <path>`.
 - In the Flatpak, the log shows the host program, not `flatpak-spawn`.
