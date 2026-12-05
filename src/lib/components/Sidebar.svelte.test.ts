@@ -1,3 +1,4 @@
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { LocalBranch, Refs } from '../api/branches'
@@ -44,9 +45,9 @@ const refs: Refs = {
 let target: HTMLElement
 let component: ReturnType<typeof mount> | undefined
 
-function setup() {
+function setup(data: Refs = refs) {
   const branches = new Branches('/repo')
-  branches.refs = refs
+  branches.refs = data
   branches.collapsed = new Set()
   component = mount(Sidebar, {
     target,
@@ -82,6 +83,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearMocks()
   if (component) unmount(component)
   component = undefined
   target.remove()
@@ -140,5 +142,88 @@ describe('Sidebar folders', () => {
     flushSync()
     press('Enter')
     expect(new Branches('/repo').collapsed.has('folder:branches:renovate')).toBe(true)
+  })
+})
+
+describe('Sidebar folders: QA edge cases', () => {
+  const plain = (name: string): LocalBranch => ({ ...local(name), upstream: null })
+  const edge: Refs = {
+    ...refs,
+    branches: [plain('a'), plain('a/b'), plain('x/y/z/w'), plain('main')],
+    remotes: [],
+    tags: [],
+  }
+  /** True when the tree's active row (aria-activedescendant) is the row with `key`. */
+  const row = (key: string) => {
+    const id = target.querySelector('[role="tree"]')!.getAttribute('aria-activedescendant')
+    return (
+      id !== null && id.endsWith(`-${encodeURIComponent(key)}`) && !!document.getElementById(id)
+    )
+  }
+
+  it('shows a branch and a folder with the same name, and checks out both', async () => {
+    const checkouts: unknown[] = []
+    mockIPC((cmd, args) => {
+      if (cmd === 'checkout_branch') checkouts.push((args as { name: string }).name)
+      if (cmd === 'refs') return edge
+      if (cmd === 'stash_list' || cmd === 'worktrees') return []
+      return null
+    })
+    const { tree, press, branches } = setup(edge)
+    const items = Array.from(target.querySelectorAll<HTMLElement>('[role="treeitem"]'))
+    const named = items.filter((el) => el.querySelector('.name')?.textContent?.trim() === 'a')
+    expect(named.map((el) => el.getAttribute('aria-expanded'))).toEqual(['true', null])
+    tree.focus()
+    branches.focus('branch:refs/heads/a/b')
+    flushSync()
+    press('Enter')
+    await new Promise((r) => setTimeout(r, 0))
+    branches.focus('branch:refs/heads/a')
+    flushSync()
+    press('Enter')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(checkouts).toEqual(['a/b', 'a'])
+  })
+
+  it('walks up a deep path with Left and keeps focus on a folder after collapse', () => {
+    const { tree, press, branches } = setup(edge)
+    tree.focus()
+    branches.focus('branch:refs/heads/x/y/z/w')
+    flushSync()
+    press('ArrowLeft')
+    expect(branches.focusedKey).toBe('folder:branches:x/y/z')
+    press('ArrowLeft')
+    expect(branches.focusedKey).toBe('folder:branches:x/y/z')
+    expect(row('folder:branches:x/y/z')).toBe(true)
+    press('ArrowLeft')
+    press('ArrowLeft')
+    expect(branches.focusedKey).toBe('folder:branches:x/y')
+  })
+
+  it('keeps focus on the row after a refresh', () => {
+    const { tree, branches } = setup(edge)
+    tree.focus()
+    branches.focus('folder:branches:x/y')
+    flushSync()
+    branches.refs = { ...edge, branches: [...edge.branches, plain('x/y/new')] }
+    flushSync()
+    expect(row('folder:branches:x/y')).toBe(true)
+  })
+
+  it('shows a match in a collapsed folder and restores the folder when the filter is cleared', () => {
+    const { item, branches } = setup(edge)
+    branches.collapsed = new Set(['folder:branches:x', 'folder:branches:x/y'])
+    flushSync()
+    expect(item('w')).toBeUndefined()
+    const filter = target.querySelector<HTMLInputElement>('input')!
+    filter.value = 'w'
+    filter.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+    expect(item('w')).toBeDefined()
+    expect(item('x')!.getAttribute('aria-expanded')).toBe('true')
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    flushSync()
+    expect(item('w')).toBeUndefined()
+    expect(item('x')!.getAttribute('aria-expanded')).toBe('false')
   })
 })
