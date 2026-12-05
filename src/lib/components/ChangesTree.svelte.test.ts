@@ -184,7 +184,9 @@ describe('ChangesTree Delete and Backspace', () => {
 
   it('asks before a row button discards a folder, and names its files', () => {
     setup(files, 'unstaged')
-    const button = target.querySelector<HTMLButtonElement>('button[aria-label^="Discard the files"]')!
+    const button = target.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Discard the files"]',
+    )!
     button.click()
     flushSync()
     expect(confirm.pending?.items).toEqual(['dir/a.txt', 'dir/b.txt'])

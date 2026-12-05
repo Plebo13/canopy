@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import type { RepoEntry } from '../api/repos'
   import { shortHash } from '../history'
   import { repoEntries } from '../openIn'
@@ -70,6 +70,29 @@
   const sequence = $derived(changes.head?.sequence ?? null)
   const conflicted = $derived(changes.lists.unstaged.filter((i) => i.conflicted).length)
   const currentBranch = $derived(refs?.head?.kind === 'branch' ? refs.head.name : null)
+
+  let changesView: ChangesView | undefined = $state()
+  let banner: HTMLElement | undefined = $state()
+  let mainPane: HTMLElement | undefined = $state()
+  /** The focus was on a button of the banner. It stays set when the button loses it by `disabled`. */
+  let bannerFocused = false
+
+  // The banner goes away when the operation ends, and the button that had the focus goes with
+  // it. The focus moves to the file list, or to the commit list in the history.
+  $effect(() => {
+    const running = sequence !== null
+    untrack(() => {
+      if (running || !bannerFocused) return
+      bannerFocused = false
+      void tick().then(() => {
+        const active = document.activeElement
+        if (active && active !== document.body) return
+        if (nav.fileView) return
+        if (nav.mode === 'changes') changesView?.focusList(changes.focused?.area ?? 'unstaged')
+        else mainPane?.querySelector<HTMLElement>('[role="listbox"]')?.focus()
+      })
+    })
+  })
 
   function openMenu(items: MenuItem[], x: number, y: number, label: string) {
     menu = { items, x, y, label }
@@ -310,7 +333,13 @@
   })
 </script>
 
-<svelte:window onfocus={onWindowFocus} />
+<svelte:window
+  onfocus={onWindowFocus}
+  onfocusin={(event) => {
+    // Any focus outside the banner ends its claim on the focus.
+    bannerFocused = banner?.contains(event.target as Node) ?? false
+  }}
+/>
 
 <section class="repo" aria-label={entry.name}>
   {#if entry.status.kind === 'ok'}
@@ -343,7 +372,7 @@
   {#if entry.status.kind === 'ok'}
     <ActivityBar {actions} />
     {#if sequence}
-      <div class="sequence" role="status">
+      <div class="sequence" role="status" bind:this={banner}>
         <span>
           {bannerText(sequence, conflicted, changes.sequenceSides, currentBranch)}
         </span>
@@ -395,7 +424,7 @@
         storageKey="sidebar"
         label="Resize the sidebar"
       />
-      <div class="main">
+      <div class="main" bind:this={mainPane}>
         {#if nav.fileView}
           {#key `${nav.fileView.path}\0${nav.fileView.commit}`}
             <FileView
@@ -410,6 +439,7 @@
         {:else if nav.mode === 'changes'}
           <div class="changes-mode">
             <ChangesView
+              bind:this={changesView}
               {changes}
               onhistory={(path) => nav.openFile(path, 'history', null)}
               onblame={(path) => nav.openFile(path, 'blame', null)}
