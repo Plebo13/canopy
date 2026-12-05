@@ -329,7 +329,7 @@ UI with the function of [Fork](https://git-fork.com), not a copy of it.
       "Local Changes" and "All Commits" in the sidebar replace the
       History/Changes switch. The sidebar, the commit list and the file tree
       of the commit details can be resized.
-- [ ] Sidebar: branches in folders by `/`, icons per row kind, ahead and
+- [x] Sidebar: branches in folders by `/`, icons per row kind, ahead and
       behind counts as `1↓ 2↑`.
 - [x] One file tree for the Changes view and the commit details: folders,
       status badges, tree/list toggle, keyboard navigation, multi-select.

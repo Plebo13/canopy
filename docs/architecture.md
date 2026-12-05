@@ -228,6 +228,13 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   `--track` or `--no-track`.
 - The sidebar is one ARIA tree with one focus stop. Long lists show 500 rows
   each; the filter finds the rest.
+- `buildRows` (`src/lib/branches.ts`) groups local and remote branch names
+  into folders at every `/`. The cap of 500 applies to the branches of a list
+  before the grouping. A folder key is `folder:<list>:<path>`; Git does not
+  allow `:` in ref names, so keys of different lists cannot collide. A branch
+  and a folder can have the same name; their keys differ. The collapsed keys
+  of a repository are saved in `localStorage`. The filter matches the full
+  branch name and opens all folders.
 
 ### Commit history
 

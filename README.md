@@ -43,8 +43,11 @@ Canopy can do these things now:
   the trees to resize them.
 - Stage and unstage files, folders, hunks and single lines. Discard changes.
 - Commit and amend. Hooks and commit signing work as in the terminal.
-- Show local branches, remote branches and tags in the sidebar. Local
-  branches show how many commits they are ahead of or behind their upstream.
+- Show local branches, remote branches and tags in the sidebar. A branch
+  name with `/` in it goes into a folder. Collapse a folder with a click or
+  the Left arrow key. Canopy remembers the collapsed folders of each
+  repository. Local branches show how many commits they are behind (`1↓`)
+  and ahead (`2↑`) of their upstream.
 - Check out, create, rename and delete branches. Check out a remote branch
   as a new tracking branch. Check out a tag (detached `HEAD`).
 - Show the remotes of a repository with their fetch and push URLs.
