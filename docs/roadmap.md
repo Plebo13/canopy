@@ -523,6 +523,12 @@ No test reaches the internet: LFS tests use a local remote.
       `Tool.app`), "File manager" starts that folder as a program. It must
       show the folder. Fixed in CAN-80. `main` had this bug from 2026-12-03
       20:12 to 2026-12-04 06:21 UTC. No release was made in that time.
+- [x] Open in: errors showed the user's command text (for example
+      `KEY=abc code`, or a program path with a space), which can hold a
+      secret. The default program also opened an item when its metadata could
+      not be read. Fixed: an error shows a program name only when it is a
+      plain name, and the default program opens only a regular file
+      (CAN-105, CAN-107).
 - [ ] Open in: a file path that is not valid UTF-8 cannot be opened. This is
       a known limit.
 - [ ] Commit list: lanes after the twelfth are cut off at the edge of the

@@ -52,6 +52,8 @@ pub enum OpenError {
     EmptyPath,
     #[error("{0} does not exist")]
     NotFound(String),
+    #[error("{0} cannot be read")]
+    Unreadable(String),
     #[error("{0} is outside the repository")]
     OutsideRepository(String),
     #[error("Set an editor command in the settings first, for example `code`")]
@@ -62,9 +64,8 @@ pub enum OpenError {
     /// error goes to the log.
     #[error("The command has a quote that is not closed")]
     UnclosedQuote,
-    /// The payload is only the file name part, cut short (see
-    /// [`program_label`]): the token can contain a secret, and the error
-    /// goes to the log.
+    /// The payload is only what [`program_label`] gives: the token can
+    /// contain a secret, and the error goes to the log.
     #[error("The program {0} must be a name or an absolute path")]
     RelativeProgram(String),
     #[error(
@@ -84,8 +85,13 @@ pub enum OpenError {
     /// and the error goes to the log.
     #[error("A program or an argument cannot start with '-'")]
     OptionLike,
-    #[error("Could not start {program}: {message}")]
+    /// `program` comes from [`program_label`].
+    #[error("Could not start the program {program}: {message}")]
     Start { program: String, message: String },
+    /// An OS call (file manager, default program). No program is started, so
+    /// there is no program name to show.
+    #[error("The operating system could not {call}: {message}")]
+    System { call: &'static str, message: String },
 }
 
 /// The OS, for the defaults per OS. A parameter, so tests cover all three.
@@ -125,8 +131,13 @@ pub struct Launch {
 pub enum Action {
     /// Select the item in the file manager.
     Reveal(PathBuf),
-    /// Open the file or folder with the OS default program.
+    /// Open a regular file with the OS default program. The launcher checks
+    /// again, right before the open, that the item is a regular file without
+    /// an execute bit.
     OpenDefault(PathBuf),
+    /// Open the repository folder in the file manager (Windows and Linux).
+    /// The launcher checks that the item is a folder.
+    OpenFolder(PathBuf),
     /// Start a program.
     Spawn(Launch),
 }
@@ -138,7 +149,9 @@ impl Action {
     fn log_entry(&self) -> (OsString, Option<&Path>, Vec<OsString>) {
         match self {
             Self::Reveal(path) => ("reveal".into(), None, vec![path.into()]),
-            Self::OpenDefault(path) => ("open".into(), None, vec![path.into()]),
+            Self::OpenDefault(path) | Self::OpenFolder(path) => {
+                ("open".into(), None, vec![path.into()])
+            }
             Self::Spawn(launch) => (
                 launch.program.clone(),
                 Some(launch.cwd.as_path()),
@@ -163,7 +176,12 @@ pub trait Launcher {
     fn windows_folder(&self) -> Option<PathBuf>;
     fn spawn(&self, launch: &Launch) -> io::Result<()>;
     fn reveal(&self, path: &Path) -> io::Result<()>;
+    /// Opens a regular file with the OS default program. Refuses a folder, a
+    /// special file and a file with an execute bit.
     fn open_default(&self, path: &Path) -> io::Result<()>;
+    /// Opens a folder in the file manager. Refuses an item that is not a
+    /// folder.
+    fn open_folder(&self, path: &Path) -> io::Result<()>;
 }
 
 /// One request from the UI.
@@ -199,6 +217,7 @@ pub fn run(
     let result = match action {
         Action::Reveal(path) => launcher.reveal(path),
         Action::OpenDefault(path) => launcher.open_default(path),
+        Action::OpenFolder(path) => launcher.open_folder(path),
         Action::Spawn(launch) => launcher.spawn(launch),
     };
     match result {
@@ -213,9 +232,19 @@ pub fn run(
             if let Some(recorder) = recorder {
                 recorder.finish(Outcome::NotStarted, None, message.as_bytes());
             }
-            Err(OpenError::Start {
-                program: program.to_string_lossy().into_owned(),
-                message,
+            Err(match action {
+                Action::Spawn(_) => OpenError::Start {
+                    program: program_label(&program.to_string_lossy()),
+                    message,
+                },
+                Action::Reveal(_) => OpenError::System {
+                    call: "show the item in the file manager",
+                    message,
+                },
+                Action::OpenDefault(_) | Action::OpenFolder(_) => OpenError::System {
+                    call: "open the item",
+                    message,
+                },
             })
         }
     }
@@ -235,22 +264,12 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
             // systems a folder of a type that the OS could run is selected
             // too, as a second guard.
             _ if os == Os::MacOs || is_executable_type(&root) => Action::Reveal(root),
-            _ => Action::OpenDefault(root),
+            _ => Action::OpenFolder(root),
         }),
         Target::DefaultApp => {
             let item = item.unwrap_or_else(|| root.clone());
-            if is_executable_type(&item) || has_execute_bit(&item) {
-                return Err(OpenError::Executable(display(&item)));
-            }
-            // `item` is canonical, so a link in the repository that points
-            // to a folder (and a submodule folder) is a folder here. A
-            // folder can be a bundle that macOS `open` starts, and a fixed
-            // list of bundle types cannot be complete. So a folder is only
-            // selected in the file manager, never opened, on all systems.
-            if item.is_dir() {
-                return Ok(Action::Reveal(item));
-            }
-            Ok(Action::OpenDefault(item))
+            let meta = std::fs::metadata(&item);
+            default_app_action(item, meta)
         }
         Target::Editor => {
             let command = command.ok_or(OpenError::NoEditor)?;
@@ -275,6 +294,34 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
             };
             Ok(Action::Spawn(launch))
         }
+    }
+}
+
+/// The action for `DefaultApp` on `item` (canonical), from one read of its
+/// metadata (`std::fs::metadata`, which follows links).
+///
+/// Only a regular file without an execute bit and of a type that the OS does
+/// not run is opened. A folder can be a bundle that macOS `open` starts, and
+/// a fixed list of bundle types cannot be complete, so a folder is only
+/// selected in the file manager, never opened, on all systems. Any other
+/// item (a socket, a pipe, a device) is selected too. When the metadata
+/// cannot be read, the check cannot say that the item is a regular file, so
+/// the result is an error and never an open.
+fn default_app_action(
+    item: PathBuf,
+    meta: io::Result<std::fs::Metadata>,
+) -> Result<Action, OpenError> {
+    if is_executable_type(&item) {
+        return Err(OpenError::Executable(display(&item)));
+    }
+    let meta = meta.map_err(|_| OpenError::Unreadable(display(&item)))?;
+    if has_execute_bit(&meta) {
+        return Err(OpenError::Executable(display(&item)));
+    }
+    if meta.is_file() {
+        Ok(Action::OpenDefault(item))
+    } else {
+        Ok(Action::Reveal(item))
     }
 }
 
@@ -370,13 +417,27 @@ pub fn resolve_program(
 /// The most characters of a program name that an error shows.
 const PROGRAM_LABEL_MAX: usize = 64;
 
-/// The part of a program token that an error may show: the file name (what
-/// follows the last `/` or `\`), cut to [`PROGRAM_LABEL_MAX`] characters.
-/// The token comes from the user's command, and a path or an option can hold
-/// a secret (`--token=abc`). Errors go to the log.
+/// The text of an error for a program that has no safe name.
+const PROGRAM_LABEL_HIDDEN: &str = "named in the command";
+
+/// The part of a program token that an error may show. It is the file name
+/// (what follows the last `/` or `\`), and only when it is a plain name:
+/// 1 to [`PROGRAM_LABEL_MAX`] characters of `A-Z a-z 0-9 . _ + -`, not
+/// starting with `-`. Otherwise it is a fixed text. The token comes from the
+/// user's command, and it can hold a secret (`--token=abc`, `KEY=abc`, or a
+/// quoted text with spaces). Errors go to the log.
 fn program_label(program: &str) -> String {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    name.chars().take(PROGRAM_LABEL_MAX).collect()
+    let plain = (1..=PROGRAM_LABEL_MAX).contains(&name.len())
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'));
+    if plain {
+        name.to_owned()
+    } else {
+        PROGRAM_LABEL_HIDDEN.to_owned()
+    }
 }
 
 /// Refuses `found` (the program `name`) when it is inside the repository,
@@ -639,8 +700,17 @@ fn is_executable_type(path: &Path) -> bool {
 /// On macOS and Linux: `path` is a file with an execute bit. The OS can run
 /// such a file when it opens it (macOS runs it in Terminal), whatever its
 /// name. Git keeps this bit (mode 100755), so a cloned repository can set it.
-fn has_execute_bit(path: &Path) -> bool {
-    cfg!(unix) && is_program(path)
+fn has_execute_bit(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
 }
 
 fn display(path: &Path) -> String {
@@ -807,6 +877,22 @@ impl Launcher for SystemLauncher {
     }
 
     fn open_default(&self, path: &Path) -> io::Result<()> {
+        // Check again right before the open, so a change since `plan` does
+        // not open a folder, a special file or a program. A small race
+        // remains.
+        let meta = std::fs::metadata(path)?;
+        if !meta.is_file() || has_execute_bit(&meta) {
+            return Err(io::Error::other(
+                "The item is not a regular file without an execute bit",
+            ));
+        }
+        tauri_plugin_opener::open_path(path, None::<&str>).map_err(io::Error::other)
+    }
+
+    fn open_folder(&self, path: &Path) -> io::Result<()> {
+        if !std::fs::metadata(path)?.is_dir() {
+            return Err(io::Error::other("The item is not a folder"));
+        }
         tauri_plugin_opener::open_path(path, None::<&str>).map_err(io::Error::other)
     }
 }
@@ -899,6 +985,9 @@ mod tests {
         }
         fn open_default(&self, path: &Path) -> io::Result<()> {
             self.result(Action::OpenDefault(path.to_owned()))
+        }
+        fn open_folder(&self, path: &Path) -> io::Result<()> {
+            self.result(Action::OpenFolder(path.to_owned()))
         }
     }
 
@@ -1485,8 +1574,8 @@ mod tests {
                 &request(&repo, Target::FileManager, path, Some("ignored")),
             )
         };
-        assert_eq!(plan_for(None), Ok(Action::OpenDefault(repo.clone())));
-        assert_eq!(plan_for(Some(".")), Ok(Action::OpenDefault(repo.clone())));
+        assert_eq!(plan_for(None), Ok(Action::OpenFolder(repo.clone())));
+        assert_eq!(plan_for(Some(".")), Ok(Action::OpenFolder(repo.clone())));
         assert_eq!(
             plan_for(Some("src/a b.txt")),
             Ok(Action::Reveal(repo.join("src").join("a b.txt")))
@@ -1504,6 +1593,52 @@ mod tests {
                 Ok(Action::Reveal(repo.clone())),
                 "{path:?}"
             );
+        }
+    }
+
+    /// Regression (CAN-108 B1): the repo folder is opened with its own
+    /// action, so the regular-file check of the default program does not
+    /// refuse it.
+    #[test]
+    fn the_file_manager_root_is_not_a_default_program_open() {
+        let (_dir, repo) = repo();
+        for os in [Os::Linux, Os::Windows] {
+            for path in [None, Some(".")] {
+                let launcher = FakeLauncher::default();
+                let action = plan(
+                    &launcher,
+                    os,
+                    &request(&repo, Target::FileManager, path, None),
+                )
+                .unwrap();
+                assert_eq!(action, Action::OpenFolder(repo.clone()), "{os:?} {path:?}");
+                run(&launcher, None, &action).unwrap();
+                assert_eq!(
+                    launcher.calls.lock().unwrap().as_slice(),
+                    [Action::OpenFolder(repo.clone())]
+                );
+            }
+        }
+    }
+
+    /// The real launcher refuses before any OS call, so this starts nothing.
+    #[test]
+    fn the_system_launcher_checks_the_kind_before_the_open() {
+        let (_dir, repo) = repo();
+        let launcher = SystemLauncher::new(false, None);
+        let file = repo.join("src").join("a b.txt");
+        let err = launcher.open_default(&repo).unwrap_err();
+        assert!(err.to_string().contains("regular file"), "{err}");
+        let err = launcher.open_folder(&file).unwrap_err();
+        assert!(err.to_string().contains("not a folder"), "{err}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let script = repo.join("run-me.txt");
+            std::fs::write(&script, "x").unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let err = launcher.open_default(&script).unwrap_err();
+            assert!(err.to_string().contains("execute bit"), "{err}");
         }
     }
 
@@ -1838,7 +1973,8 @@ mod tests {
         };
         let action = Action::Reveal(repo.clone());
         let err = run(&launcher, Some(&observer), &action).unwrap_err();
-        assert!(matches!(err, OpenError::Start { ref program, .. } if program == "reveal"));
+        assert!(matches!(err, OpenError::System { call, .. } if call.contains("file manager")));
+        assert!(!err.to_string().contains("program"), "{err}");
         let records = collect.0.lock().unwrap();
         assert_eq!(records[0].program.as_deref(), Some("reveal"));
         assert_eq!(records[0].outcome, Outcome::NotStarted);
@@ -1972,23 +2108,37 @@ mod tests {
     }
 
     #[test]
-    fn a_program_error_shows_only_a_short_file_name() {
+    fn a_program_error_shows_only_a_plain_file_name() {
         let (_dir, repo) = repo();
         let launcher = FakeLauncher::default();
+        let hidden = PROGRAM_LABEL_HIDDEN;
         assert_eq!(program_label("./run.sh"), "run.sh");
         assert_eq!(program_label("C:\\tools\\edit.exe"), "edit.exe");
-        assert_eq!(program_label("plain"), "plain");
-        // Cut by characters, not bytes: no split inside a character.
-        assert_eq!(program_label(&"ü".repeat(100)), "ü".repeat(64));
+        for name in ["plain", "code", "subl", "idea64.exe", "g++", "a_b-c.1"] {
+            assert_eq!(program_label(name), name);
+        }
+        assert_eq!(program_label(&"x".repeat(64)), "x".repeat(64));
+        // Not plain: too long, empty, an option, or other characters.
+        for token in [
+            "x".repeat(65),
+            String::new(),
+            "ü".repeat(10),
+            "-x".to_owned(),
+            "a b".to_owned(),
+            "A=b".to_owned(),
+            "dir/".to_owned(),
+        ] {
+            assert_eq!(program_label(&token), hidden, "{token:?}");
+        }
 
         let long = "x".repeat(200);
         assert_eq!(
             resolve_program(&launcher, &repo, &long),
-            Err(OpenError::ProgramNotFound("x".repeat(64)))
+            Err(OpenError::ProgramNotFound(hidden.into()))
         );
         assert_eq!(
             resolve_program(&launcher, &repo, &format!("rel/dir/{long}")),
-            Err(OpenError::RelativeProgram("x".repeat(64)))
+            Err(OpenError::RelativeProgram(hidden.into()))
         );
         // The folders of a path token do not show, whatever they hold.
         let err = resolve_program(&launcher, &repo, "s3cret-dir/edit").unwrap_err();
@@ -1999,5 +2149,137 @@ mod tests {
         let err = resolve_program(&launcher, &repo, inside.to_str().unwrap()).unwrap_err();
         assert_eq!(err, OpenError::ProgramInRepository("tool".into()));
         assert!(!format!("{err} {err:?}").contains("s3cret"));
+    }
+
+    // --- No command text in errors, only regular files (CAN-107) ---
+
+    #[test]
+    fn errors_do_not_show_command_text() {
+        let (_dir, repo) = repo();
+        let launcher = FakeLauncher::default();
+        let hidden = PROGRAM_LABEL_HIDDEN;
+        // The probes of CAN-105: the first token is the program.
+        for (command, editor) in [
+            ("GITHUB_TOKEN=s3cret code", true),
+            ("\"code --token=s3cret\"", true),
+            ("\"code --token=s3cret\"", false),
+            ("\"rel/code --token=s3cret\"", true),
+        ] {
+            let target = if editor {
+                Target::Editor
+            } else {
+                Target::Terminal
+            };
+            let err = plan(
+                &launcher,
+                Os::Linux,
+                &request(&repo, target, None, Some(command)),
+            )
+            .unwrap_err();
+            let shown = format!("{err} {err:?}");
+            assert!(!shown.contains("s3cret"), "{command}: {shown}");
+            assert!(!shown.contains("--token"), "{command}: {shown}");
+            assert!(shown.contains(hidden), "{command}: {shown}");
+        }
+        // A failed start of an absolute path with text in the file name.
+        let failing = FakeLauncher {
+            fail: true,
+            ..FakeLauncher::default()
+        };
+        let action = Action::Spawn(Launch {
+            program: "/opt/x/code --token=s3cret".into(),
+            args: vec!["--token=s3cret".into()],
+            cwd: repo.clone(),
+            new_console: false,
+        });
+        let err = run(&failing, None, &action).unwrap_err();
+        let shown = format!("{err} {err:?}");
+        assert!(!shown.contains("s3cret"), "{shown}");
+        assert!(!shown.contains("--token"), "{shown}");
+        assert!(matches!(err, OpenError::Start { ref program, .. } if program == hidden));
+    }
+
+    #[test]
+    fn errors_still_show_a_plain_program_name() {
+        let (_dir, repo) = repo();
+        let launcher = FakeLauncher::default();
+        for name in ["code", "subl", "idea64.exe"] {
+            let err = plan(
+                &launcher,
+                Os::Linux,
+                &request(&repo, Target::Editor, None, Some(name)),
+            )
+            .unwrap_err();
+            assert_eq!(err, OpenError::ProgramNotFound(name.into()));
+            assert!(err.to_string().contains(name), "{err}");
+        }
+        let failing = FakeLauncher {
+            fail: true,
+            ..FakeLauncher::default()
+        };
+        let action = Action::Spawn(Launch {
+            program: "/opt/x/code".into(),
+            args: Vec::new(),
+            cwd: repo.clone(),
+            new_console: false,
+        });
+        let err = run(&failing, None, &action).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with("Could not start the program code:")
+        );
+    }
+
+    #[test]
+    fn the_default_app_never_opens_when_the_metadata_cannot_be_read() {
+        let (_dir, repo) = repo();
+        let file = repo.join("src").join("a b.txt");
+        let unreadable = || Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        assert_eq!(
+            default_app_action(file.clone(), unreadable()),
+            Err(OpenError::Unreadable(display(&file)))
+        );
+        // The name check comes first and needs no metadata.
+        let script = repo.join("run.sh");
+        assert!(matches!(
+            default_app_action(script, unreadable()),
+            Err(OpenError::Executable(_))
+        ));
+        // A regular file is opened, a folder is only selected.
+        assert_eq!(
+            default_app_action(file.clone(), std::fs::metadata(&file)),
+            Ok(Action::OpenDefault(file.clone()))
+        );
+        let folder = repo.join("src");
+        assert_eq!(
+            default_app_action(folder.clone(), std::fs::metadata(&folder)),
+            Ok(Action::Reveal(folder))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_default_app_only_selects_an_item_that_is_not_a_regular_file() {
+        let (_dir, repo) = repo();
+        // A socket file is not a regular file. The path is short, because
+        // a socket path has a small limit.
+        let short = tempfile::Builder::new()
+            .prefix("c")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let socket = short.path().join("s");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert_eq!(
+            default_app_action(socket.clone(), std::fs::metadata(&socket)),
+            Ok(Action::Reveal(socket))
+        );
+        // The check in the plan goes through the same function.
+        let launcher = FakeLauncher::default();
+        let action = plan(
+            &launcher,
+            Os::Linux,
+            &request(&repo, Target::DefaultApp, Some("src"), None),
+        );
+        assert_eq!(action, Ok(Action::Reveal(repo.join("src"))));
     }
 }

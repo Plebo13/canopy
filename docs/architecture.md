@@ -819,6 +819,14 @@ submodule folder) is a folder here too. A folder of a type in
   - On macOS and Linux, a file with any execute bit, whatever its name.
     Git keeps this bit (mode 100755), so a cloned repository can set it,
     and macOS runs such a file in Terminal when it opens it.
+  - The plan reads the metadata of the item once. Only a regular file is
+    opened. A folder or a special file is only selected in the file
+    manager. If the metadata cannot be read, the result is an error, never
+    an open. The OS call checks the item again (regular file, no execute
+    bit) right before the open. The repository folder of "File manager" on
+    Windows and Linux has its own call, which checks for a folder. A race
+    remains: a checkout can replace the file between the check and the open,
+    because no OS API opens a path through a handle.
 - `command` is the user's setting from the frontend: the editor command
   (required for `editor`) or the terminal command (optional for
   `terminal`). It is ignored for the other targets. The backend does not
@@ -852,9 +860,12 @@ Commands from a setting:
 - The errors for a program do not show the user's text, because the
   command can contain a secret and the error goes to the log. The error for
   a program that starts with `-` has no text from the command. The errors
-  for a program that is not found, relative, or inside the repository show
-  only the file name part of the program (what follows the last `/` or `\`),
-  cut to 64 characters.
+  for a program that is not found, relative, inside the repository, or that
+  cannot start show the file name part of the program (what follows the last
+  `/` or `\`) only when it is a plain name: 1 to 64 characters of `A-Z`,
+  `a-z`, `0-9`, `.`, `_`, `+` and `-`, not starting with `-`. Otherwise they
+  show the fixed text "named in the command". So `code` shows, and
+  `KEY=abc code` or `/opt/x/code --token=abc` does not.
 - The error for a quote that is not closed does not contain the command,
   because the command can contain a secret and the error goes to the log.
 - The editor gets the path as the last argument. A terminal command gets no
@@ -907,6 +918,9 @@ Command log:
   masking as Git records. `ok` means that the program started; Canopy does
   not wait for it to end. A program that cannot start is `notStarted`, with
   the reason in `stderr`.
+- The log shows the arguments of the editor and terminal commands as the
+  user typed them, and the program as typed or as found in `PATH`. A secret
+  in a command shows there. The log is in memory only.
 - File manager and default program are OS calls, not processes. The log
   shows them as `reveal <path>` and `open <path>`.
 - In the Flatpak, the log shows the host program, not `flatpak-spawn`.
