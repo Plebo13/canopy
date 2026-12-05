@@ -62,12 +62,16 @@ pub enum OpenError {
     /// error goes to the log.
     #[error("The command has a quote that is not closed")]
     UnclosedQuote,
+    /// The payload is only the file name part, cut short (see
+    /// [`program_label`]): the token can contain a secret, and the error
+    /// goes to the log.
     #[error("The program {0} must be a name or an absolute path")]
     RelativeProgram(String),
     #[error(
         "The program {0} is inside the repository. Canopy does not start programs from a repository"
     )]
     ProgramInRepository(String),
+    /// Same payload rule as `RelativeProgram`.
     #[error("The program {0} was not found")]
     ProgramNotFound(String),
     #[error("No terminal was found. Set a terminal command in the settings")]
@@ -76,8 +80,10 @@ pub enum OpenError {
         "{0} is a program or a script. Canopy does not open it with the default program. Use the file manager"
     )]
     Executable(String),
-    #[error("An argument cannot start with '-': {0}")]
-    OptionLike(String),
+    /// Without the text: it can be the first token of the user's command,
+    /// and the error goes to the log.
+    #[error("A program or an argument cannot start with '-'")]
+    OptionLike,
     #[error("Could not start {program}: {message}")]
     Start { program: String, message: String },
 }
@@ -236,6 +242,14 @@ pub fn plan(launcher: &dyn Launcher, os: Os, request: &Request<'_>) -> Result<Ac
             if is_executable_type(&item) || has_execute_bit(&item) {
                 return Err(OpenError::Executable(display(&item)));
             }
+            // `item` is canonical, so a link in the repository that points
+            // to a folder (and a submodule folder) is a folder here. A
+            // folder can be a bundle that macOS `open` starts, and a fixed
+            // list of bundle types cannot be complete. So a folder is only
+            // selected in the file manager, never opened, on all systems.
+            if item.is_dir() {
+                return Ok(Action::Reveal(item));
+            }
             Ok(Action::OpenDefault(item))
         }
         Target::Editor => {
@@ -293,7 +307,7 @@ pub fn resolve(repo: &Path, path: Option<&str>) -> Result<(PathBuf, Option<PathB
 fn path_arg(path: &Path) -> Result<OsString, OpenError> {
     let arg = path.as_os_str();
     if arg.as_encoded_bytes().starts_with(b"-") {
-        return Err(OpenError::OptionLike(display(path)));
+        return Err(OpenError::OptionLike);
     }
     Ok(arg.to_owned())
 }
@@ -333,13 +347,13 @@ pub fn resolve_program(
     program: &str,
 ) -> Result<OsString, OpenError> {
     if program.starts_with('-') {
-        return Err(OpenError::OptionLike(program.to_owned()));
+        return Err(OpenError::OptionLike);
     }
     let has_separator = program.contains('/') || (cfg!(windows) && program.contains('\\'));
     let found = if has_separator {
         let path = Path::new(program);
         if !path.is_absolute() {
-            return Err(OpenError::RelativeProgram(program.to_owned()));
+            return Err(OpenError::RelativeProgram(program_label(program)));
         }
         path.to_owned()
     } else if launcher.on_host() {
@@ -348,9 +362,21 @@ pub fn resolve_program(
     } else {
         launcher
             .find(program)
-            .ok_or_else(|| OpenError::ProgramNotFound(program.to_owned()))?
+            .ok_or_else(|| OpenError::ProgramNotFound(program_label(program)))?
     };
     outside_repo(root, program, found)
+}
+
+/// The most characters of a program name that an error shows.
+const PROGRAM_LABEL_MAX: usize = 64;
+
+/// The part of a program token that an error may show: the file name (what
+/// follows the last `/` or `\`), cut to [`PROGRAM_LABEL_MAX`] characters.
+/// The token comes from the user's command, and a path or an option can hold
+/// a secret (`--token=abc`). Errors go to the log.
+fn program_label(program: &str) -> String {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    name.chars().take(PROGRAM_LABEL_MAX).collect()
 }
 
 /// Refuses `found` (the program `name`) when it is inside the repository,
@@ -358,7 +384,7 @@ pub fn resolve_program(
 fn outside_repo(root: &Path, name: &str, found: PathBuf) -> Result<OsString, OpenError> {
     let canonical = canonical_path(&found).unwrap_or_else(|_| found.clone());
     if canonical.starts_with(root) || found.starts_with(root) {
-        return Err(OpenError::ProgramInRepository(name.to_owned()));
+        return Err(OpenError::ProgramInRepository(program_label(name)));
     }
     Ok(found.into_os_string())
 }
@@ -991,10 +1017,7 @@ mod tests {
         let last = launch.args.last().unwrap();
         assert!(!last.as_encoded_bytes().starts_with(b"-"), "{last:?}");
         assert_eq!(Path::new(last), repo.join("-rf"));
-        assert_eq!(
-            path_arg(Path::new("-x")),
-            Err(OpenError::OptionLike("-x".into()))
-        );
+        assert_eq!(path_arg(Path::new("-x")), Err(OpenError::OptionLike));
     }
 
     #[test]
@@ -1146,18 +1169,16 @@ mod tests {
         let launcher = FakeLauncher::with(&[("evil", repo.join("bin/evil").to_str().unwrap())]);
         assert_eq!(
             resolve_program(&launcher, &repo, "./run.sh"),
-            Err(OpenError::RelativeProgram("./run.sh".into()))
+            Err(OpenError::RelativeProgram("run.sh".into()))
         );
         assert_eq!(
             resolve_program(&launcher, &repo, "bin/edit"),
-            Err(OpenError::RelativeProgram("bin/edit".into()))
+            Err(OpenError::RelativeProgram("edit".into()))
         );
         let inside = repo.join("tool");
         assert_eq!(
             resolve_program(&launcher, &repo, inside.to_str().unwrap()),
-            Err(OpenError::ProgramInRepository(
-                inside.to_str().unwrap().into()
-            ))
+            Err(OpenError::ProgramInRepository("tool".into()))
         );
         assert_eq!(
             resolve_program(&launcher, &repo, "evil"),
@@ -1182,7 +1203,7 @@ mod tests {
         );
         assert_eq!(
             resolve_program(&launcher, &repo, "./code"),
-            Err(OpenError::RelativeProgram("./code".into()))
+            Err(OpenError::RelativeProgram("code".into()))
         );
     }
 
@@ -1199,7 +1220,7 @@ mod tests {
             for program in ["-x", "--env=X=1", "--directory=/tmp"] {
                 assert_eq!(
                     resolve_program(&launcher, &repo, program),
-                    Err(OpenError::OptionLike(program.into())),
+                    Err(OpenError::OptionLike),
                     "{program} on_host={on_host}"
                 );
             }
@@ -1214,7 +1235,7 @@ mod tests {
                             Os::Linux,
                             &request(&repo, target, None, Some(command))
                         ),
-                        Err(OpenError::OptionLike(_))
+                        Err(OpenError::OptionLike)
                     ),
                     "{command} on_host={on_host}"
                 );
@@ -1639,7 +1660,7 @@ mod tests {
                 Os::MacOs,
                 &request(&repo, Target::DefaultApp, Some("src"), None),
             ),
-            Ok(Action::OpenDefault(repo.join("src")))
+            Ok(Action::Reveal(repo.join("src")))
         );
     }
 
@@ -1728,9 +1749,7 @@ mod tests {
         let launcher = FakeLauncher::default();
         assert_eq!(
             resolve_program(&launcher, &repo, link.to_str().unwrap()),
-            Err(OpenError::ProgramInRepository(
-                link.to_str().unwrap().into()
-            ))
+            Err(OpenError::ProgramInRepository("my-editor".into()))
         );
     }
 
@@ -1839,5 +1858,146 @@ mod tests {
                 Target::DefaultApp
             ]
         );
+    }
+
+    // --- N9: the default program never opens a folder (CAN-97) ---
+
+    #[test]
+    fn the_default_program_only_selects_a_folder() {
+        let (_dir, repo) = repo();
+        let launcher = FakeLauncher::default();
+        for os in [Os::MacOs, Os::Windows, Os::Linux] {
+            // `path: null` is the repo folder.
+            assert_eq!(
+                plan(
+                    &launcher,
+                    os,
+                    &request(&repo, Target::DefaultApp, None, None)
+                ),
+                Ok(Action::Reveal(repo.clone())),
+                "{os:?}"
+            );
+            // A folder inside the repo, for example a submodule path.
+            assert_eq!(
+                plan(
+                    &launcher,
+                    os,
+                    &request(&repo, Target::DefaultApp, Some("src"), None)
+                ),
+                Ok(Action::Reveal(repo.join("src"))),
+                "{os:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_program_does_not_open_a_folder_behind_a_link() {
+        let (_dir, repo) = repo();
+        // `Thing.bundle` is a type in the list, so it is refused as a
+        // program. `Thing.zzpkg` is a bundle type that is not in the list.
+        let folders = [("Thing.bundle", "x.txt"), ("Thing.zzpkg", "y.txt")];
+        let mut made = true;
+        for (folder, name) in folders {
+            let folder = repo.join(folder);
+            std::fs::create_dir(&folder).unwrap();
+            let link = repo.join(name);
+            #[cfg(unix)]
+            let ok = std::os::unix::fs::symlink(&folder, &link).is_ok();
+            #[cfg(windows)]
+            let ok = std::os::windows::fs::symlink_dir(&folder, &link).is_ok();
+            #[cfg(not(any(unix, windows)))]
+            let ok = false;
+            made &= ok;
+        }
+        // Skip when the OS cannot make a link (Windows without the right).
+        if !made {
+            return;
+        }
+        let launcher = FakeLauncher::default();
+        for os in [Os::MacOs, Os::Windows, Os::Linux] {
+            for (folder, name) in folders {
+                let action = plan(
+                    &launcher,
+                    os,
+                    &request(&repo, Target::DefaultApp, Some(name), None),
+                );
+                // `resolve` follows the link, so the item is the folder.
+                assert!(
+                    !matches!(action, Ok(Action::OpenDefault(_))),
+                    "{folder} {os:?}: {action:?}"
+                );
+                if folder == "Thing.zzpkg" {
+                    let target = canonical_path(&repo.join(folder)).unwrap();
+                    assert_eq!(action, Ok(Action::Reveal(target)), "{os:?}");
+                } else {
+                    assert!(
+                        matches!(action, Err(OpenError::Executable(_))),
+                        "{os:?}: {action:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // --- N10: no program token in errors (CAN-97) ---
+
+    #[test]
+    fn errors_do_not_show_an_option_like_program_token() {
+        let (_dir, repo) = repo();
+        let secret = "s3cret";
+        for on_host in [false, true] {
+            let launcher = FakeLauncher {
+                on_host,
+                ..FakeLauncher::default()
+            };
+            for command in ["--token=s3cret code", "'--token=s3cret' code"] {
+                for target in [Target::Editor, Target::Terminal] {
+                    let err = plan(
+                        &launcher,
+                        Os::Linux,
+                        &request(&repo, target, None, Some(command)),
+                    )
+                    .unwrap_err();
+                    assert_eq!(err, OpenError::OptionLike, "{command} on_host={on_host}");
+                    let shown = format!("{err} {err:?}");
+                    assert!(!shown.contains(secret), "{shown}");
+                    assert!(!shown.contains("--token"), "{shown}");
+                }
+            }
+        }
+        // A path that starts with `-` has no payload either.
+        let err = path_arg(Path::new("--token=s3cret")).unwrap_err();
+        assert_eq!(err, OpenError::OptionLike);
+        assert!(!format!("{err} {err:?}").contains(secret));
+    }
+
+    #[test]
+    fn a_program_error_shows_only_a_short_file_name() {
+        let (_dir, repo) = repo();
+        let launcher = FakeLauncher::default();
+        assert_eq!(program_label("./run.sh"), "run.sh");
+        assert_eq!(program_label("C:\\tools\\edit.exe"), "edit.exe");
+        assert_eq!(program_label("plain"), "plain");
+        // Cut by characters, not bytes: no split inside a character.
+        assert_eq!(program_label(&"ü".repeat(100)), "ü".repeat(64));
+
+        let long = "x".repeat(200);
+        assert_eq!(
+            resolve_program(&launcher, &repo, &long),
+            Err(OpenError::ProgramNotFound("x".repeat(64)))
+        );
+        assert_eq!(
+            resolve_program(&launcher, &repo, &format!("rel/dir/{long}")),
+            Err(OpenError::RelativeProgram("x".repeat(64)))
+        );
+        // The folders of a path token do not show, whatever they hold.
+        let err = resolve_program(&launcher, &repo, "s3cret-dir/edit").unwrap_err();
+        assert_eq!(err, OpenError::RelativeProgram("edit".into()));
+        assert!(!format!("{err} {err:?}").contains("s3cret"));
+        // A program in the repo: the file name only, not the full path.
+        let inside = repo.join("s3cret-dir").join("tool");
+        let err = resolve_program(&launcher, &repo, inside.to_str().unwrap()).unwrap_err();
+        assert_eq!(err, OpenError::ProgramInRepository("tool".into()));
+        assert!(!format!("{err} {err:?}").contains("s3cret"));
     }
 }
