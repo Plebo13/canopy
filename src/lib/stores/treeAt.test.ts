@@ -389,6 +389,34 @@ describe('TreeAt with a folder that Git cut at 50,000 entries', () => {
     expect(flagOf(store, 'big')).toBe(true)
   })
 
+  it('drops the mark when the next commit lists the folder in full', async () => {
+    // `big` is cut in c1 only.
+    mockIPC((cmd, args) => {
+      const a = args as { commit: string; dir: string }
+      if (cmd !== 'tree_list') return null
+      return { entries: tree[a.dir] ?? [], truncated: a.commit === 'c1' && a.dir === 'big' }
+    })
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder('big')
+    store.setExpanded('big', true)
+    expect(flagOf(store, 'big')).toBe(true)
+    await store.show('c2')
+    expect(flagOf(store, 'big')).toBeUndefined()
+    // Back to c1 from the cache: the mark comes back.
+    await store.show('c1')
+    expect(flagOf(store, 'big')).toBe(true)
+  })
+
+  it('marks a cut folder with spaces, "#" and non-ASCII characters in the path', async () => {
+    const odd = '-a b#ü'
+    mockBackend({ c1: { '': [folder(odd)], [odd]: [file(`${odd}/x.ts`)] } }, {}, [odd])
+    const store = new TreeAt('/repo')
+    await store.show('c1')
+    await store.loadFolder(odd)
+    expect(flagOf(store, odd)).toBe(true)
+  })
+
   it('does not mark a folder with exactly 50,000 entries', async () => {
     // The backend sends `truncated: false` for it. The flag follows the backend.
     const entries = Array.from({ length: 50_000 }, (_, i) => file(`big/f${i}`))

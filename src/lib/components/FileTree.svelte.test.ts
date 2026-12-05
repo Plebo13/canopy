@@ -262,6 +262,59 @@ describe('FileTree', () => {
     expect(rows()[1].classList.contains('focused')).toBe(true)
   })
 
+  it('skips the note with the arrow keys, a click and a range selection', () => {
+    const cut: TreeEntry[] = [
+      { path: '-a b#ü', folder: true, truncated: true },
+      { path: '-a b#ü/x.ts' },
+      { path: 'ok', folder: true },
+      { path: 'ok/y.ts' },
+    ]
+    const { state, tree, rows } = setup(cut, { truncatedNote: 'Cut.' })
+    const focusedName = () => target.querySelector('.row.focused .name')?.textContent?.trim()
+    // The folder with special characters in the name has the description too.
+    expect(document.getElementById(rows()[0].getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Cut.',
+    )
+    tree().focus()
+    flushSync()
+    press(tree(), 'ArrowDown')
+    expect(focusedName()).toBe('x.ts')
+    press(tree(), 'ArrowDown')
+    expect(focusedName()).toBe('ok')
+    press(tree(), 'ArrowUp')
+    expect(focusedName()).toBe('x.ts')
+    // Shift+ArrowDown over the note selects the files of `ok` and `x.ts`, nothing more.
+    press(tree(), 'ArrowDown', { shiftKey: true })
+    expect([...state.selected].sort()).toEqual(['-a b#ü/x.ts', 'ok/y.ts'])
+    // A click on the note changes neither the focus nor the selection.
+    const note = target.querySelector<HTMLElement>('.note.truncated')!
+    note.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    flushSync()
+    expect(focusedName()).toBe('ok')
+    expect([...state.selected].sort()).toEqual(['-a b#ü/x.ts', 'ok/y.ts'])
+    // Type-ahead does not land on the note ("C" of "Cut.").
+    press(tree(), 'c')
+    expect(focusedName()).toBe('ok')
+    // ArrowLeft from `x.ts` goes to its folder, over no note.
+    press(tree(), 'ArrowUp')
+    press(tree(), 'ArrowLeft')
+    expect(focusedName()).toBe('-a b#ü')
+  })
+
+  it('removes the note and the description when the cut folder closes', () => {
+    const { tree, rows } = setup(
+      [{ path: 'big', folder: true, truncated: true }, { path: 'big/a.ts' }],
+      { truncatedNote: 'Cut.' },
+    )
+    tree().focus()
+    flushSync()
+    press(tree(), 'Home')
+    press(tree(), 'ArrowLeft')
+    expect(target.querySelector('.note.truncated')).toBeNull()
+    // The folder row still tells a screen reader that the folder is cut.
+    expect(rows()[0].getAttribute('aria-describedby')).not.toBeNull()
+  })
+
   it('shows no note when no folder is cut', () => {
     setup(files)
     expect(target.querySelector('.truncated')).toBeNull()
