@@ -423,7 +423,13 @@
           {/if}
           <div class="split">
             <div class="list" style:height="{listHeight}px">
-              <CommitList {history} label="History of {entry.name}" oncontextmenu={commitMenu} />
+              <CommitList
+                {history}
+                label="History of {entry.name}"
+                scope={history.scope}
+                onscope={(scope) => void history.setScope(scope)}
+                oncontextmenu={commitMenu}
+              />
             </div>
             <Splitter
               orientation="horizontal"

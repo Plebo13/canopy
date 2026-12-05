@@ -267,6 +267,36 @@ Canopy works like Fork: it lists repositories that already exist on disk.
   like that too. At most 5000 files are listed.
 - The list renders only the visible rows (`CommitList.svelte`). It loads the
   next page when fewer than 100 loaded rows are left below the viewport.
+  It has a header with the columns Subject, Author, Hash and Date, and the
+  choice "All branches / Current branch". The choice sets the scope of
+  `log_open` and is saved in `localStorage` (`canopy.historyScope`). The
+  default is all branches.
+- The branch graph lanes are computed in the frontend, one page at a time
+  (`src/lib/graph.ts`, pure functions). The history store (`History`) calls
+  `layoutPage` for each page that `log_next` returns.
+  - The state is one list of lanes. Each lane holds the hash of the commit
+    that it waits for, and a colour index. The state is all that moves from
+    one page to the next, so the full history is never loaded. A page
+    boundary in the middle of a merge needs nothing more: the lane of the
+    second parent is in the state.
+  - For each commit, the layout takes the leftmost lane that waits for it.
+    If no lane waits, the commit is a branch tip and opens a new lane.
+    The first parent keeps the lane of the commit. Each other parent joins a
+    lane that already waits for it, or opens a new lane in the first free
+    column. A commit without a parent frees its lane. A parent that is
+    never listed (a shallow clone) leaves its lane open to the end.
+  - When more than one lane waits for one commit (a fork), the lanes meet in
+    the leftmost lane at that commit. This keeps the main line on the left.
+  - A new lane takes the next colour of the 8 lane colours (`--lane-1` to
+    `--lane-8`), round robin, and skips colours that an open lane uses.
+  - A row has the dot column, the colour, a merge flag and a list of edges.
+    An edge is `through` (a lane passes the row), `in` (from the top to the
+    dot) or `out` (from the dot to the bottom). `CommitGraph.svelte` draws
+    each visible row as one SVG. The graph column shows at most 12 lanes;
+    lanes further right are cut off.
+  - File history (`FileHistory`) does not give a graph: its commits are a
+    subset of the history, so the parents do not match the rows. The list
+    has no graph column then.
 - A history reloads when its tab is shown, the window gets focus, or a
   change finishes, but only if a ref moved. `ref_fingerprint` hashes the
   same ref snapshot that the journal uses (`HEAD`, branches, remote
