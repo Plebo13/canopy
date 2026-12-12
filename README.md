@@ -95,6 +95,8 @@ Canopy can do these things now:
 Canopy does not have accounts or telemetry. It connects only to the remotes
 of your repositories.
 
+To report a security problem, refer to [SECURITY.md](SECURITY.md).
+
 The release workflow builds bundles for macOS, Windows and Linux. Only macOS
 is tested by hand. Nobody has tested Windows and Linux by hand yet. Automatic
 tests run on all three platforms. Refer to the bug list in
