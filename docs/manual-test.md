@@ -4,8 +4,10 @@ Canopy is tested by hand on macOS only. This checklist is for testers on
 Windows and Linux. It takes about 45 minutes.
 
 Do the steps in sequence. Each step gives the expected result. Write down
-**pass** or **fail** for each step. Then send the result with the
+**pass**, **fail** or **skipped** for each step. Then send the result with the
 [platform test report form](https://github.com/Plebo13/canopy/issues/new?template=platform_test_report.yml).
+For each failed step, also open a
+[bug report](https://github.com/Plebo13/canopy/issues/new?template=bug_report.yml).
 
 The step numbers (1 to 14) are the same in the report form.
 
@@ -188,7 +190,9 @@ Expected result:
   **All Commits**.
 - No terminal window opens. No prompt shows outside Canopy.
 
-### 6. Fetch, pull and push over HTTPS (password prompt)
+### 6. Fetch, pull and push over HTTPS (askpass)
+
+Git asks for the password through Canopy (askpass).
 
 1. Run these commands. Replace `HTTPS_URL` with the HTTPS URL of your test
    repository. The second command turns off all credential helpers for this
@@ -254,7 +258,7 @@ Expected result:
 - **Drop…** asks for a confirmation first. After step 4, the stash is gone
   and the change is lost.
 
-### 9. Merge conflict with the merge editor, then abort
+### 9. Merge conflict in the merge editor, then abort
 
 1. Make sure that `main` is the current branch and that **Local Changes** is
    empty.
@@ -327,7 +331,7 @@ Expected result:
 - With **System**, Canopy follows the mode of your system.
 - After the start, Canopy uses the same theme as before.
 
-### 13. Keyboard shortcuts
+### 13. Keyboard shortcuts (Ctrl+W, Ctrl+Tab)
 
 1. Open `canopy-test` and `second-repo` in tabs.
 2. Press **Ctrl+Tab** three times.
