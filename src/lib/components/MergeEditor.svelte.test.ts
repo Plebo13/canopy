@@ -38,6 +38,7 @@ const file: ConflictFile = {
 
 let target: HTMLElement
 let component: ReturnType<typeof mount> | undefined
+const current: ConflictFile = { ...file }
 let calls: { cmd: string; args: Record<string, unknown> }[]
 
 // jsdom has no layout. CodeMirror asks for rectangles when it measures.
@@ -61,7 +62,7 @@ beforeEach(() => {
   calls = []
   mockIPC((cmd, args) => {
     calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> })
-    return cmd === 'conflict_file' ? file : null
+    return cmd === 'conflict_file' ? current : null
   })
 })
 
@@ -72,7 +73,21 @@ afterEach(() => {
   clearMocks()
 })
 
-async function open() {
+const diff3 = [
+  'top',
+  '<<<<<<< HEAD',
+  'ours',
+  '||||||| base',
+  'old',
+  '=======',
+  'theirs',
+  '>>>>>>> other',
+  'end',
+  '',
+].join('\n')
+
+async function open(over: Partial<ConflictFile> = {}) {
+  Object.assign(current, file, over)
   const resolution = new Resolution('/repo', { path: 'c.txt' })
   await resolution.load()
   const onclose = vi.fn()
@@ -95,6 +110,17 @@ const panes = () =>
   )
 
 describe('MergeEditor', () => {
+  it('gives each take button its own icon', async () => {
+    await open({ working: diff3, base: 'old\n', hasBase: true })
+    const icons = [/Take left/, /Take right/, /Take base/].map((name) => {
+      const svg = button(name)?.querySelector('svg.icon')
+      expect(svg, String(name)).not.toBeNull()
+      expect(svg?.getAttribute('aria-hidden')).toBe('true')
+      return svg?.innerHTML
+    })
+    expect(new Set(icons).size).toBe(3)
+  })
+
   it('shows ours on the left, theirs on the right and the markers in the result', async () => {
     await open()
     const [left, right, result] =

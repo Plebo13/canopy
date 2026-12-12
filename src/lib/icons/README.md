@@ -24,4 +24,5 @@ Rules:
 | Status: untracked  | `file-question`                                                                                                                    |
 | Commit and merge   | `git-commit-horizontal`, `git-merge`                                                                                               |
 | Diff header        | `rows-2` (inline), `columns-2` (side by side), `history`, `user-search` (blame)                                                    |
+| Merge editor       | `panel-left` (take left), `panel-right` (take right), `rectangle-vertical` (take base, the middle pane)                            |
 | Other              | `terminal`, `external-link`, `arrow-left` (previous), `arrow-right` (next), `check`, `x`, `search`, `circle-alert`                 |

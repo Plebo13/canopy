@@ -340,7 +340,7 @@
         title="Take the left side ({keyText('merge-take-left')}). Take both to add the second side."
         onclick={() => resolution.take('ours')}
       >
-        <Icon name="arrow-down" /> Take left
+        <Icon name="panel-left" /> Take left
       </button>
       <button
         bind:this={takeButtons.theirs}
@@ -351,7 +351,7 @@
         )}). Take both to add the second side."
         onclick={() => resolution.take('theirs')}
       >
-        <Icon name="arrow-down" /> Take right
+        <Icon name="panel-right" /> Take right
       </button>
       {#if conflict.base !== null}
         <button
@@ -360,7 +360,7 @@
           aria-pressed={picks.includes('base')}
           onclick={() => resolution.take('base')}
         >
-          <Icon name="arrow-down" /> Take base
+          <Icon name="rectangle-vertical" /> Take base
         </button>
       {/if}
       <button disabled={picks.length === 0} onclick={() => resolution.undo()}>
