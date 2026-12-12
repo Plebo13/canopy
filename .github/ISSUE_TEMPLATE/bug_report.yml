@@ -1,0 +1,107 @@
+name: Bug report
+description: Tell us about a problem in Canopy.
+labels: ['bug', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for your report.
+        Canopy has no telemetry. Your report is the only way we learn about a problem.
+        Use [Discussions](https://github.com/Plebo13/canopy/discussions) for questions.
+        Use the [private security report](https://github.com/Plebo13/canopy/security/advisories/new) for a security problem.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      description: Select your operating system.
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      description: For example `Windows 11 23H2`, `macOS 15.1` or `Ubuntu 24.04`.
+    validations:
+      required: true
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: Install type
+      description: Select how you installed Canopy.
+      options:
+        - MSI
+        - NSIS (-setup.exe)
+        - DMG
+        - deb
+        - rpm
+        - AppImage
+        - Flatpak
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: canopy-version
+    attributes:
+      label: Canopy version
+      description: The version is in the file name of the installer. For example `0.1.0`. For a build from source, give the commit hash.
+    validations:
+      required: true
+  - type: input
+    id: git-version
+    attributes:
+      label: Git version
+      description: Run `git --version` in a terminal. Paste the output.
+      placeholder: git version 2.45.0
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Write each step on its own line. Start from a new start of Canopy.
+      placeholder: |
+        1. Open a repository.
+        2. Click ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: Tell us what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Tell us what happened. Add a screenshot if it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: command-log
+    attributes:
+      label: Command log lines
+      description: |
+        Copy the lines from the command log pane that belong to the problem.
+        Canopy masks secrets in the arguments. Check the lines yourself before you paste them.
+        Remove tokens, passwords and private URLs.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: log-clean
+    attributes:
+      label: Secrets
+      description: A public issue is visible to everyone.
+      options:
+        - label: I removed tokens, passwords and private URLs from the log.
+          required: true

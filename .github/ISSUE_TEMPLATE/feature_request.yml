@@ -1,0 +1,40 @@
+name: Feature request
+description: Tell us about a problem and an idea to solve it.
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Canopy is a small Git client on purpose.
+        Read the scope in [AGENTS.md](https://github.com/Plebo13/canopy/blob/main/AGENTS.md)
+        and the [roadmap](https://github.com/Plebo13/canopy/blob/main/docs/roadmap.md) first.
+        Some features are out of scope. Examples are an interactive rebase UI, submodules,
+        hosting integrations and plugins.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Tell us what you cannot do now, or what is hard to do. Write about the problem, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: Tell us how Canopy could solve the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Tell us what you use now to solve the problem. For example the Git command line or a different Git client.
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: I read the scope in AGENTS.md and the roadmap.
+          required: true
