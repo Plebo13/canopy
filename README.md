@@ -292,8 +292,9 @@ Read [docs/roadmap.md](docs/roadmap.md) for the planned features and known bugs.
 ## Contribute
 
 Contributions are welcome.
-Read [AGENTS.md](AGENTS.md) before you make a change.
-It gives the conventions for code, tests and commits.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to learn how to set up, pick an issue
+and send a pull request.
+Read [AGENTS.md](AGENTS.md) for the conventions for code, tests and commits.
 
 ## License
 
