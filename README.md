@@ -106,6 +106,9 @@ tests run on all three platforms. Refer to the bug list in
 | Windows  | Built   | No             |
 | Linux    | Built   | No             |
 
+Do you use Windows or Linux? Help us test Canopy. Follow the steps in
+[docs/manual-test.md](docs/manual-test.md) and send the result.
+
 ## Installation
 
 Canopy needs Git 2.34 or later on your `PATH`.
