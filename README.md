@@ -1,5 +1,12 @@
 # Canopy
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.png">
+    <img src="docs/images/history-light.png" alt="The Canopy window with the commit history of a demo repository. A graph, branches and tags are on the left. The commit list and the changed files of the selected commit are on the right." width="900">
+  </picture>
+</p>
+
 Canopy is a fast and focused Git client for Windows, macOS and Linux.
 Its goals are speed, a polished user interface and a small set of features.
 
@@ -110,6 +117,23 @@ tests run on all three platforms. Refer to the bug list in
 
 Do you use Windows or Linux? Help us test Canopy. Follow the steps in
 [docs/manual-test.md](docs/manual-test.md) and send the result.
+
+## Try it and give feedback
+
+Canopy is young. Your feedback helps more than anything else right now.
+
+- **Releases:** get a bundle from the
+  [Releases page](https://github.com/Plebo13/canopy/releases). Refer to
+  [Installation](#installation).
+- **Platform test report:** tell us if Canopy works on your system. Use the
+  [platform test report form](https://github.com/Plebo13/canopy/issues/new?template=platform_test_report.yml).
+  The steps are in [docs/manual-test.md](docs/manual-test.md).
+- **Discussions:** ask a question, share an idea or show your setup in
+  [Discussions](https://github.com/Plebo13/canopy/discussions).
+
+Do you want to know what comes next? Read [docs/roadmap.md](docs/roadmap.md).
+Do you want to fix a bug or write a feature? Read
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Installation
 
