@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/Plebo13/canopy/discussions
+    about: Ask questions and share ideas in Discussions. Do not open an issue for a question.
+  - name: Report a security problem
+    url: https://github.com/Plebo13/canopy/security/advisories/new
+    about: Use the private security report. Do not open a public issue for a security problem.

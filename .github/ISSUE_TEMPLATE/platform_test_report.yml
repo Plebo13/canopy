@@ -1,0 +1,131 @@
+name: Platform test report
+description: Tell us the result of the hand test on your operating system.
+title: 'Platform test: <OS>, <install type>'
+labels: ['platform-test']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the test. Canopy has no telemetry, so this report is how we learn that Canopy works on your system.
+        Follow the steps in [docs/manual-test.md](https://github.com/Plebo13/canopy/blob/main/docs/manual-test.md).
+        Each step has an expected result. Use the same step numbers in this report.
+        Open a separate [bug report](https://github.com/Plebo13/canopy/issues/new?template=bug_report.yml) for each failed step.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      description: For example `Windows 11 23H2`, `macOS 15.1` or `Ubuntu 24.04`.
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop environment
+      description: For Linux, give the desktop environment and the session type. For example `GNOME 46, Wayland` or `KDE Plasma 6, X11`. For Windows and macOS, write `n/a`.
+    validations:
+      required: true
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: Install type
+      options:
+        - MSI
+        - NSIS (-setup.exe)
+        - DMG
+        - deb
+        - rpm
+        - AppImage
+        - Flatpak
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: canopy-version
+    attributes:
+      label: Canopy version
+      description: The version is in the file name of the installer. For example `0.1.0`. For a build from source, give the commit hash.
+    validations:
+      required: true
+  - type: input
+    id: git-version
+    attributes:
+      label: Git version
+      description: Run `git --version` in a terminal. Paste the output.
+      placeholder: git version 2.45.0
+    validations:
+      required: true
+  - type: checkboxes
+    id: steps
+    attributes:
+      label: Steps that you did
+      description: Mark each step that you did. Do not mark a step that you skipped.
+      options:
+        - label: '1. Install and first start'
+        - label: '2. Open a repository and scan a folder'
+        - label: '3. Stage and discard'
+        - label: '4. Commit'
+        - label: '5. Fetch, pull and push over SSH'
+        - label: '6. Fetch, pull and push over HTTPS (askpass)'
+        - label: '7. Create and delete a branch'
+        - label: '8. Stash'
+        - label: '9. Merge conflict in the merge editor, then abort'
+        - label: '10. Blame'
+        - label: '11. Open in (file manager and terminal)'
+        - label: '12. Theme switch'
+        - label: '13. Keyboard shortcuts (Ctrl+W, Ctrl+Tab)'
+        - label: '14. Uninstall'
+  - type: textarea
+    id: results
+    attributes:
+      label: Result for each step
+      description: |
+        Write pass, fail or skipped for each step.
+        Add a short note for each step that failed or that you skipped.
+        Remove tokens, passwords and private URLs from your notes.
+      value: |
+        | Step | Result (pass, fail or skipped) | Note |
+        | ---- | ------------------------------ | ---- |
+        | 1. Install and first start | | |
+        | 2. Open a repository and scan a folder | | |
+        | 3. Stage and discard | | |
+        | 4. Commit | | |
+        | 5. Fetch, pull and push over SSH | | |
+        | 6. Fetch, pull and push over HTTPS (askpass) | | |
+        | 7. Create and delete a branch | | |
+        | 8. Stash | | |
+        | 9. Merge conflict in the merge editor, then abort | | |
+        | 10. Blame | | |
+        | 11. Open in (file manager and terminal) | | |
+        | 12. Theme switch | | |
+        | 13. Keyboard shortcuts (Ctrl+W, Ctrl+Tab) | | |
+        | 14. Uninstall | | |
+    validations:
+      required: true
+  - type: textarea
+    id: other
+    attributes:
+      label: Other notes
+      description: Tell us about anything else that you saw. For example a slow start, a visual problem or a missing font.
+    validations:
+      required: false
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Secrets
+      description: A public issue is visible to everyone.
+      options:
+        - label: I removed tokens, passwords and private URLs from this report.
+          required: true
