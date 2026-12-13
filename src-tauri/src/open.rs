@@ -325,11 +325,42 @@ fn default_app_action(
     }
 }
 
-/// Resolves the repository folder and `path` (relative to it, or absolute).
+/// Checks the text of `path` before any file system access.
 ///
-/// Both are made canonical: symbolic links and `..` are resolved. The repo
-/// must be the top folder of a working tree (it has `.git`, a folder or a
-/// file for a linked worktree). The path must exist and be inside the repo.
+/// The path must be relative and every part must be a plain name. `..`, `.`,
+/// a root, a drive letter and a UNC prefix are refused. The repository
+/// controls the path (it comes from a file list), and `Path::join` with an
+/// absolute path replaces the root, so a path like `\\host\share\x` would
+/// make the OS open a network share. Names that look like a drive or a UNC
+/// path are refused on all systems, because a repository made on one system
+/// can be opened on another.
+fn check_relative(path: &str) -> Result<(), OpenError> {
+    let outside = || OpenError::OutsideRepository(path.to_owned());
+    let bytes = path.as_bytes();
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if drive || bytes.starts_with(b"\\") || bytes.starts_with(b"/") {
+        return Err(outside());
+    }
+    let mut parts = 0;
+    for part in Path::new(path).components() {
+        if !matches!(part, std::path::Component::Normal(_)) {
+            return Err(outside());
+        }
+        parts += 1;
+    }
+    // `a//b` and `a/./b` are folded by `components`; `a/../b` is not.
+    if parts == 0 || path.split(['/', '\\']).any(|p| p == "." || p == "..") {
+        return Err(outside());
+    }
+    Ok(())
+}
+
+/// Resolves the repository folder and `path` (relative to it).
+///
+/// The text of the path is checked first ([`check_relative`]). Then both are
+/// made canonical: symbolic links are resolved. The repo must be the top
+/// folder of a working tree (it has `.git`, a folder or a file for a linked
+/// worktree). The path must exist and be inside the repo.
 pub fn resolve(repo: &Path, path: Option<&str>) -> Result<(PathBuf, Option<PathBuf>), OpenError> {
     let root = canonical_path(repo).map_err(|_| OpenError::NotARepository(display(repo)))?;
     if !root.is_dir() || std::fs::symlink_metadata(root.join(".git")).is_err() {
@@ -341,6 +372,7 @@ pub fn resolve(repo: &Path, path: Option<&str>) -> Result<(PathBuf, Option<PathB
     if path.is_empty() {
         return Err(OpenError::EmptyPath);
     }
+    check_relative(path)?;
     let joined = root.join(path);
     let item = canonical_path(&joined).map_err(|_| OpenError::NotFound(path.to_owned()))?;
     if !item.starts_with(&root) {
@@ -1042,8 +1074,64 @@ mod tests {
         let (root, item) = resolve(&repo, Some("src/a b.txt")).unwrap();
         assert_eq!(root, repo);
         assert_eq!(item.unwrap(), repo.join("src").join("a b.txt"));
-        let (_, item) = resolve(&repo, Some("src/../src/a b.txt")).unwrap();
-        assert_eq!(item.unwrap(), repo.join("src").join("a b.txt"));
+    }
+
+    #[test]
+    fn the_text_check_refuses_paths_that_are_not_plain_relative_names() {
+        for path in [
+            "//host/share/x",
+            "/x",
+            "C:x",
+            "C:\\x",
+            "c:/x",
+            "\\\\host\\share\\x",
+            "../x",
+            "a/../b",
+            "./a",
+            "a/./b",
+            "a/..",
+            "..",
+            ".",
+        ] {
+            assert_eq!(
+                check_relative(path),
+                Err(OpenError::OutsideRepository(path.into())),
+                "{path:?}"
+            );
+        }
+        for path in [
+            "a",
+            "src/a b.txt",
+            "a/b/c",
+            "..x",
+            "a..b",
+            "-rf",
+            "dir/.hidden",
+        ] {
+            assert_eq!(check_relative(path), Ok(()), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_path_does_not_reach_the_file_system() {
+        // The names do not exist and cannot be read. `NotFound` would mean
+        // that `canonicalize` ran; the text check must refuse them first.
+        let (_dir, repo) = repo();
+        for path in [
+            "//host/share/x",
+            "C:x",
+            "/x",
+            "../x",
+            "a/../b",
+            "\\\\host\\share\\x",
+        ] {
+            assert_eq!(
+                resolve(&repo, Some(path)),
+                Err(OpenError::OutsideRepository(path.into())),
+                "{path:?}"
+            );
+        }
+        assert_eq!(resolve(&repo, Some("")), Err(OpenError::EmptyPath));
     }
 
     #[test]
@@ -1575,7 +1663,6 @@ mod tests {
             )
         };
         assert_eq!(plan_for(None), Ok(Action::OpenFolder(repo.clone())));
-        assert_eq!(plan_for(Some(".")), Ok(Action::OpenFolder(repo.clone())));
         assert_eq!(
             plan_for(Some("src/a b.txt")),
             Ok(Action::Reveal(repo.join("src").join("a b.txt")))
@@ -1583,7 +1670,8 @@ mod tests {
         assert_eq!(plan_for(Some("src")), Ok(Action::Reveal(repo.join("src"))));
         // macOS `open` can start a folder (a bundle), so macOS always
         // selects the repo folder.
-        for path in [None, Some(".")] {
+        {
+            let path: Option<&str> = None;
             assert_eq!(
                 plan(
                     &launcher,
@@ -1603,7 +1691,8 @@ mod tests {
     fn the_file_manager_root_is_not_a_default_program_open() {
         let (_dir, repo) = repo();
         for os in [Os::Linux, Os::Windows] {
-            for path in [None, Some(".")] {
+            {
+                let path: Option<&str> = None;
                 let launcher = FakeLauncher::default();
                 let action = plan(
                     &launcher,
@@ -1654,7 +1743,8 @@ mod tests {
             std::fs::create_dir_all(repo.join("sub.app")).unwrap();
             let repo = canonical_path(&repo).unwrap();
             for os in [Os::MacOs, Os::Windows, Os::Linux] {
-                for path in [None, Some("."), Some("sub.app/..")] {
+                {
+                    let path: Option<&str> = None;
                     let action = plan(
                         &launcher,
                         os,
