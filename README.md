@@ -254,6 +254,21 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+To test the app by hand or to make screenshots, use a demo repository.
+Run this command in the repository root (macOS, Linux):
+
+```sh
+sh scripts/demo-repo.sh
+```
+
+The script makes a new repository in a temp folder and shows its path on the
+last line. Open that folder in Canopy. The repository has a history with
+several branches, merges, tags and a stash. It stops in a merge with conflicts
+in 3 files. To get changes that are not staged and no merge, add
+`--no-conflict`. All authors and emails are made up. The script does not read
+or change your Git config and does not use the network. When you do not need
+the repository, remove its temp folder.
+
 ## Repository layout
 
 | Path                      | Content                                          |
@@ -264,6 +279,7 @@ cargo test
 | `src-tauri/src/commands/` | Tauri command handlers.                          |
 | `src/`                    | Frontend: Svelte components, state and styles.   |
 | `docs/`                   | Design notes and decisions.                      |
+| `scripts/`                | Helper scripts, for example the demo repository. |
 
 Read [docs/architecture.md](docs/architecture.md) for more information.
 Read [docs/roadmap.md](docs/roadmap.md) for the planned features and known bugs.
