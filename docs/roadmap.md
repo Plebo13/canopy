@@ -528,6 +528,11 @@ No test reaches the internet: LFS tests use a local remote.
       not be read. Fixed: an error shows a program name only when it is a
       plain name, and the default program opens only a regular file
       (CAN-105, CAN-107).
+- [x] macOS 0.1.0 DMG: macOS says "Canopy is damaged" after a download, and
+      **Open Anyway** does not appear. The app bundle had only the linker
+      signature (`Info.plist=not bound`, `Sealed Resources=none`). Fixed: the
+      bundler signs the whole `.app` ad-hoc (CAN-137). The 0.1.0 bundles need
+      the `xattr` command from the README.
 - [ ] Open in: a file path that is not valid UTF-8 cannot be opened. This is
       a known limit.
 - [ ] Commit details: "Open in" stays on for a file that a later commit
@@ -554,7 +559,8 @@ No test reaches the internet: LFS tests use a local remote.
 2. **Merge** is part of phase 4. Rebase comes later.
 3. **Release bundles are unsigned** for now. There is no Apple Developer
    account and no Windows code-signing certificate. The README tells users how
-   to open an unsigned app on macOS and Windows.
+   to open an unsigned app on macOS and Windows. macOS bundles are ad-hoc
+   signed (`signingIdentity` `-`), not Developer ID signed.
 4. **Flatpak runs the host's Git** with `flatpak-spawn --host`, so the user's
    setup works fully. The app has no sandbox. See
    [architecture.md](architecture.md#flatpak). Publishing to Flathub is a
