@@ -164,17 +164,24 @@ Use it to check that your download is complete and unchanged.
    Choose `aarch64` for Apple Silicon and `x64` for Intel.
 2. Open the DMG. Drag **Canopy** to the **Applications** folder.
 3. Open **Canopy** from the **Applications** folder.
-   macOS shows a message that it cannot check the app. Click **Done**.
+   macOS shows a message that it cannot check the developer of the app.
+   Click **Done**.
 4. Open **System Settings**, then **Privacy & Security**.
 5. Scroll to the **Security** section. Click **Open Anyway** next to Canopy.
 6. Enter your password. Click **Open**.
 
-If macOS says that Canopy is damaged, remove the quarantine flag.
-Run this command in a terminal:
+The macOS bundles have an ad-hoc signature. It has no developer identity, so
+macOS still shows the message in step 3.
+
+The 0.1.0 bundles have no signature for the app bundle. For these bundles,
+macOS says that Canopy is damaged, and **Open Anyway** does not appear. You
+must remove the quarantine flag. Run this command in a terminal:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Canopy.app
 ```
+
+You can also use this command if a later bundle says that Canopy is damaged.
 
 ### Windows
 
